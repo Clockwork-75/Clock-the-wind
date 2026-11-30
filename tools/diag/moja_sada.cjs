@@ -18,9 +18,15 @@ async function run(label, settings) {
     const c = window.ctw, st = c.state, o = st.obs, now = Date.now() / 1000;
     const fresh = o ? o.places.filter(p => !p.stale && p.wspd != null && now - p.t < 3 * 3600).length : null;
     const chips = [...document.querySelectorAll('.chip[data-model]')].map(x => x.dataset.model).join(',');
-    let err = null; try { if (!st.set.fields.moja && c.fn.buildMoja) c.fn.buildMoja(); } catch (e) { err = String(e && e.stack || e).slice(0, 400); }
-    return { ovObs: st.ovObs, obsCreated: o && new Date(o.created * 1000).toISOString(), fresh, models: st.set.models.join(','), chips, mojaOff: JSON.parse(localStorage.getItem('ctw.settings') || '{}').mojaOff, afterManualBuild: st.set.models.includes('moja'), err };
+    const err = null;
+    return { ovObs: st.ovObs, obsCreated: o && new Date(o.created * 1000).toISOString(), fresh, models: st.set.models.join(','), chips, mojaOff: JSON.parse(localStorage.getItem('ctw.settings') || '{}').mojaOff, err };
   });
+  // the user hides MOJA with ✕, then switches '+ Sada' off and on again – MOJA must come back
+  const x = await p.$('.chip[data-model="moja"] .chipx');
+  if (x) { await x.click(); await p.waitForTimeout(500); out.afterX = await p.evaluate(() => [...document.querySelectorAll('.chip[data-model]')].map(x => x.dataset.model).includes('moja'));
+    await p.click('#ovObs'); await p.waitForTimeout(800); await p.click('#ovObs'); await p.waitForTimeout(5000);
+    out.afterSadaAgain = await p.evaluate(() => [...document.querySelectorAll('.chip[data-model]')].map(x => x.dataset.model).includes('moja')); }
+  out.stored = await p.evaluate(() => JSON.parse(localStorage.getItem('ctw.settings') || '{}').mojaOff);
   console.log(label, 'prije:', before); console.log(label, JSON.stringify(out, null, 1));
   await p.screenshot({ path: `shots/moja_sada_${label}.png` });
   await b.close();

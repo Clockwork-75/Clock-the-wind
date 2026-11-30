@@ -874,11 +874,12 @@ function rulerClick(ll) {
   ruler.mb = rulerPt(ll, 'B'); return rulerUpdate();
 }
 function rulerToggle(on) {
-  ruler.on = on; $('#fabRuler').classList.toggle('on', on); document.body.classList.toggle('ruling', on);
+  ruler.on = on; $('#tglRuler').classList.toggle('on', on); document.body.classList.toggle('ruling', on);
+  if (on && isPhone()) document.body.classList.remove('lb-open');   // phone: close the layer bar so the first tap on the map is point A
   if (on) { ruler.layer.addTo(map); toast('Ravnalo: dodirni točku A pa točku B · točke možeš povući · novi dodir = novo mjerenje', 4500); }
   else { ruler.layer.clearLayers(); ruler.ma = ruler.mb = ruler.line = ruler.tip = null; map.removeLayer(ruler.layer); }
 }
-$('#fabRuler').onclick = () => rulerToggle(!ruler.on);
+$('#tglRuler').onclick = e => { e.stopPropagation(); rulerToggle(!ruler.on); };
 map.on('mousemove', e => { if (ruler.on && ruler.ma && !ruler.mb) rulerUpdate(e.latlng); });   // desktop: the line follows the pointer to B
 
 // ---------------- map clicks ----------------

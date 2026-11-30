@@ -838,10 +838,54 @@ function pickPreview(e) {
 
 map.on('moveend', () => { const n = $('#areaNote'); if (n && $('#tab-data').classList.contains('on')) n.innerHTML = areaNote(); });
 
+// ---------------- ruler: distance (NM) and course from A to B ----------------
+// The straight line on the map is a rhumb line (constant course), so distance and course are the rhumb line's;
+// the course is true (geographic north), the one to steer from A to B.
+const ruler = { on: false, ma: null, mb: null, line: null, tip: null, layer: L.layerGroup() };
+function rhumb(a, b) {
+  const R = 3440.065, k = Math.PI / 180, f1 = a.lat * k, f2 = b.lat * k, df = f2 - f1;
+  let dl = (b.lng - a.lng) * k; if (Math.abs(dl) > Math.PI) dl = dl > 0 ? dl - 2 * Math.PI : dl + 2 * Math.PI;
+  const dp = Math.log(Math.tan(Math.PI / 4 + f2 / 2) / Math.tan(Math.PI / 4 + f1 / 2)), q = Math.abs(dp) > 1e-12 ? df / dp : Math.cos(f1);
+  return { nm: Math.hypot(df, q * dl) * R, brg: (Math.atan2(dl, dp) / k + 360) % 360 };
+}
+const deg3 = x => String(Math.round(x) % 360).padStart(3, '0') + '°';
+function rulerPt(ll, t) {
+  const m = L.marker(ll, { draggable: true, autoPan: false, keyboard: false, icon: L.divIcon({ className: 'rulerpt', html: t, iconSize: [26, 26], iconAnchor: [13, 13] }) });
+  m.on('drag dragend', () => rulerUpdate()); m.on('click', e => L.DomEvent.stopPropagation(e));
+  return m.addTo(ruler.layer);
+}
+function rulerUpdate(cur) {
+  const a = ruler.ma && ruler.ma.getLatLng(), b = ruler.mb ? ruler.mb.getLatLng() : cur || null;
+  if (!a || !b) { if (ruler.line) ruler.line.setLatLngs([]); if (ruler.tip) { ruler.layer.removeLayer(ruler.tip); ruler.tip = null; } return null; }
+  const { nm, brg } = rhumb(a, b);
+  if (!ruler.line) ruler.line = L.polyline([], { color: '#ffd54f', weight: 3, dashArray: '8 6', interactive: false }).addTo(ruler.layer);
+  ruler.line.setLatLngs([a, b]);
+  const html = `<b>${nm < 10 ? nm.toFixed(2) : nm.toFixed(1)} NM</b> · kurs <b>${deg3(brg)}</b><br><small>od A prema B · natrag ${deg3(brg + 180)} · pravi (geografski) sjever</small>`;
+  const mid = L.latLng((a.lat + b.lat) / 2, (a.lng + b.lng) / 2);
+  if (!ruler.tip) ruler.tip = L.tooltip({ permanent: true, direction: 'top', offset: [0, -8], className: 'rulertip', interactive: false }).setLatLng(mid).setContent(html).addTo(ruler.layer);
+  else ruler.tip.setLatLng(mid).setContent(html);
+  return { nm, brg };
+}
+function rulerClick(ll) {
+  if (!ruler.ma || ruler.mb) {   // first tap (or a new measurement): point A
+    ruler.layer.clearLayers(); ruler.line = ruler.tip = ruler.mb = null;
+    ruler.ma = rulerPt(ll, 'A'); return rulerUpdate();
+  }
+  ruler.mb = rulerPt(ll, 'B'); return rulerUpdate();
+}
+function rulerToggle(on) {
+  ruler.on = on; $('#fabRuler').classList.toggle('on', on); document.body.classList.toggle('ruling', on);
+  if (on) { ruler.layer.addTo(map); toast('Ravnalo: dodirni točku A pa točku B · točke možeš povući · novi dodir = novo mjerenje', 4500); }
+  else { ruler.layer.clearLayers(); ruler.ma = ruler.mb = ruler.line = ruler.tip = null; map.removeLayer(ruler.layer); }
+}
+$('#fabRuler').onclick = () => rulerToggle(!ruler.on);
+map.on('mousemove', e => { if (ruler.on && ruler.ma && !ruler.mb) rulerUpdate(e.latlng); });   // desktop: the line follows the pointer to B
+
 // ---------------- map clicks ----------------
 map.on('click', e => {
   if (isPhone() && document.body.classList.contains('lb-open')) { document.body.classList.remove('lb-open'); return; }   // a tap on the map closes the layer bar
   if (pick) { areaPickClick(e.latlng); return; }
+  if (ruler.on) { rulerClick(e.latlng); return; }
   if (state.editing) {
     const m = { name: `Oznaka ${course.marks.length}`, lat: +e.latlng.lat.toFixed(5), lon: +e.latlng.lng.toFixed(5) };
     if (course.marks.length < 2) {   // own course: first tap = start, second = finish
@@ -2938,7 +2982,7 @@ addEventListener('online', netStatus); addEventListener('offline', netStatus); n
   watch(); setInterval(watch, 20 * 60000);
   setInterval(() => { if (!state.set) return; if (pruneClockW(state.set)) { saveForecast(state.set); useSet(state.set); } setTime(state.time); }, 60000); // keep countdown fresh · expired ClockW go
 })();
-window.ctw = { state, settings, course, map, gps, gpsFn: { gpsVsRoute, gpsPerf, routeFromGps, gpsToggle, gpsRender },
+window.ctw = { state, settings, course, map, gps, rulerFn: { rulerToggle, rulerClick, rhumb, ruler }, gpsFn: { gpsVsRoute, gpsPerf, routeFromGps, gpsToggle, gpsRender },
   fn: { viewCheck, courseKey, savedMap, showSavedRoutes, saveRoutes, clearCourse, clearRoutes, busy: () => dlBusy || longBusy, uncovered: () => uncoveredShare(), setExtent, dlArea, replayPlay, replayPause, showBoatInfo, setRouteView, deviation, manoeuvres, okRoutes, runRouting, loadCloud, drawCourse, setTime, openSheet, selectModel, renderDataTab, startAreaPick, exportPackage, importPackage, routeAt, longCovered: () => longCovered(state.set), fcDays, doDownload, useSet, dbg: () => { const s = state.set; return { dl: dlBusy, long: longBusy, pend: !!pendingLong, fill: !!fillTimer, unc: +(uncoveredShare() * 100).toFixed(1), t: new Date(state.time).toISOString().slice(5, 16), mode: settings.mode, area: areaSel(), src: settings.source, z: map.getZoom(), lt: s && s.longTried ? Math.round((Date.now() - s.longTried) / 1000) : null, models: s ? s.models.map(id => id.replace('dir_', '') + ':' + (s.fields[id].times ? new Date(ownEnd(s.fields[id])).toISOString().slice(5, 13) : '?')).join(' ') : '', txt: (($('#dlText') || {}).textContent || '').slice(0, 60), toast: (($('#toast') || {}).textContent || '').slice(0, 50) }; },
     buildMoja: () => { const a = performance.now(); const f = buildMoja(); return { ms: Math.round(performance.now() - a), ok: !!f }; },
     replayFreeze: () => { rp.on = false; cancelAnimationFrame(rp.raf); clearTimeout(rp.bg); },   // test only: stop without redrawing

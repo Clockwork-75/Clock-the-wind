@@ -373,17 +373,17 @@ function renderChips() {
     };
     b.appendChild(x);
   });
-  // MOJA: ✕ hides it for now – it comes back when "+ Sada" is switched on again or the app is reopened
+  // MOJA: ✕ takes it off the bar (it is no longer rebuilt every 10 min); the next press of "+ Sada" makes a new one
   const mb = el.querySelector('.chip[data-model="moja"]');
   if (mb) {
     const x = document.createElement('span'); x.className = 'chipx'; x.textContent = '✕'; x.title = 'Isključi MOJA prognozu';
     x.onclick = e => {
       e.stopPropagation();
-      state.mojaOff = true;   // hidden only until '+ Sada' is pressed again or the app is reopened
+      state.mojaOff = true;   // off until '+ Sada' is pressed again (or the app is reopened)
       const s = state.set; delete s.fields.moja; s.models = s.models.filter(id => id !== 'moja');
       if (state.modelId === 'moja') { state.modelId = s.models[0]; state.wind = withFallback(s, state.modelId); }
       if (state.routes.moja) { delete state.routes.moja; drawRoutes(); }
-      renderChips(); wxLayer.draw(); toast('MOJA je skrivena – vraća se kad ponovno uključiš + Sada ili ponovno otvoriš aplikaciju', 4500);
+      renderChips(); wxLayer.draw(); toast('MOJA je maknuta – pritisni + Sada za novu MOJU iz najnovijih mjerenja', 4500);
     };
     mb.appendChild(x);
   }
@@ -1917,11 +1917,17 @@ function showObs(p) {
     <small class="muted">Izvori: ${srcs}${p.by && (p.src || []).length > 1 ? ` – vjetar sada iz: ${SRC[p.by] || p.by}` : ''}. Izvorni nekontrolirani podaci${p.kind === 'buoy' ? '; plutača očitana s grafa' : (p.src || []).some(x => x.startsWith('amp:')) ? '; automatska postaja očitana s grafa' : ''}.</small></div>`;
   L.popup({ maxWidth: 320, className: 'obspopup' }).setLatLng([p.lat, p.lon]).setContent(html).openOn(map);
 }
+// a fresh MOJA, made from the start from the newest measurements (pressing '+ Sada')
+function freshMoja() {
+  state.mojaOff = false; autoMoja();
+  if (state.set && state.set.fields.moja && state.obs) toast(`MOJA izračunata iznova – mjerenja ${fmtTime(state.obs.created * 1000, false)}`, 3500);
+}
 $('#ovObs').onclick = async () => {
+  // MOJA hidden with ✕ while '+ Sada' is on: this press makes a new MOJA (the measurements stay on)
+  if (state.ovObs && state.mojaOff) { await loadObs(true); freshMoja(); drawObs(); return; }
   state.ovObs = settings.ovObs = !state.ovObs; saveSettings(); syncToggles();
-  if (state.ovObs) state.mojaOff = false;   // '+ Sada' always brings MOJA back
   clearInterval(obsTimer); obsTimer = null;
-  if (state.ovObs) { await loadObs(); autoMoja(); obsTimer = setInterval(async () => { await loadObs(true); autoMoja(); drawObs(); }, 10 * 60000); }
+  if (state.ovObs) { await loadObs(true); freshMoja(); obsTimer = setInterval(async () => { await loadObs(true); autoMoja(); drawObs(); }, 10 * 60000); }
   drawObs();
 };
 // the old lasting MOJA switch-off (5.5–5.6) is dropped: MOJA is made by itself again
@@ -2313,7 +2319,7 @@ function windOfRoute() {
 function viewCheck() {
   const st = state, s = st.set, H = 3600000, L = [];
   L.push(`GPS: ${gps.status()}${gps.fix ? ` ±${Math.round(gps.fix.acc)} m` : ''} · primljeno ${gps.count}, odbačeno ${gps.rejected} · trag ${gps.track.length}`);
-  L.push(`Verzija 5.7 · izvor ${s ? s.source || s.quality : '–'} · paket izrađen ${s && s.created ? fmtTime(+s.created) : '–'}`);
+  L.push(`Verzija 5.8 · izvor ${s ? s.source || s.quality : '–'} · paket izrađen ${s && s.created ? fmtTime(+s.created) : '–'}`);
   if (!s || !st.wind) { L.push('Nema prognoze na karti'); return L; }
   const f = st.wind, ft = f.times, step = ft.length > 1 ? (ft[1] - ft[0]) / H : 0;
   L.push(`Karta: ${modelById(st.modelId).name} (${st.modelId}) · sloj ${st.layer} · polje je model iz paketa: ${s.fields[st.modelId] === f ? 'da' : 'NE'}`);
@@ -2584,7 +2590,7 @@ function renderSettingsTab() {
     <button id="introPlay" class="btn block">Pokaži animaciju</button>
     <button id="viewCheck" class="btn block">Provjera prikaza</button>
     <div id="viewCheckOut" class="note" style="white-space:pre-line;user-select:text;-webkit-user-select:text"></div>
-    <div class="note">Verzija 5.7 · Instaliraj: Safari → Dijeli → „Dodaj na početni zaslon" (iPhone/iPad) ili Safari → Datoteka → „Dodaj u Dock" (Mac).</div>
+    <div class="note">Verzija 5.8 · Instaliraj: Safari → Dijeli → „Dodaj na početni zaslon" (iPhone/iPad) ili Safari → Datoteka → „Dodaj u Dock" (Mac).</div>
     <h3>Obriši ClockW modele</h3>
     <div id="cwDelBox">${cwDeleteHtml()}</div>
     <h3>Obriši sve</h3>

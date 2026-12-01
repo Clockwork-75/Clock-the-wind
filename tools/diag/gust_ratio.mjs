@@ -3,7 +3,7 @@ import { gunzipSync } from 'node:zlib';
 import { importPackage } from '../../js/direct.js';
 const base = 'https://clockwork-75.github.io/Clock-the-wind/data/models/';
 const idx = await (await fetch(base + 'index.json?t=' + Date.now())).json();
-const files = JSON.stringify(idx).match(/[a-z_0-9]+\.ctw/g);
+const files = idx.models.filter(m => m.id !== 'marine').map(m => m.id + '.ctw');
 const H = 3600000, now = Date.now();
 const pts = [[43.0, 16.0], [43.3, 15.6], [42.6, 17.2], [44.0, 14.6], [43.8, 15.2], [43.4, 16.3], [42.9, 16.6], [44.5, 13.9], [43.2, 15.0], [42.4, 16.8]];
 for (const fn of [...new Set(files)]) {

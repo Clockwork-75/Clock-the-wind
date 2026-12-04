@@ -100,6 +100,8 @@ input, select { font: inherit; color: var(--text); }
 .tabs button { padding: 7px 10px; border-radius: 9px; font-weight: 650; font-size: 13px; color: var(--muted); white-space: nowrap; }
 .tabs button.on { background: rgba(255,255,255,.1); color: #fff; }
 .tabs .close { margin-left: auto; }
+/* the ✕ always stays in view, also when the tab row scrolls sideways (phone) */
+.tabs .close { position: sticky; right: -6px; flex: none; min-width: 40px; font-size: 18px; color: #fff; background: #141d2c; box-shadow: -10px 0 12px -2px #141d2c; z-index: 1; }
 .tabbody { display: none; padding: 12px 14px 20px; overflow-y: auto; flex: 1; -webkit-overflow-scrolling: touch; }
 .tabbody.on { display: block; }
 h3 { margin: 4px 0 8px; font-size: 13px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); font-weight: 700; }
@@ -196,6 +198,8 @@ canvas.chart { width: 100%; height: 190px; display: block; margin-top: 8px; back
   .tl-time { font-size: 15px; }
   #sheet { left: 0; right: 0; top: auto; bottom: 0; width: 100%; height: 60vh; border-radius: 20px 20px 0 0; padding-bottom: var(--sab); }
   .grab { display: block; width: 40px; height: 5px; border-radius: 3px; background: rgba(255,255,255,.25); margin: 7px auto 0; }
+  .grab { position: relative; cursor: pointer; background: rgba(255,255,255,.45); }
+  .grab::before { content: ''; position: absolute; inset: -12px -60px; }   /* a larger area to tap / swipe */
   #pointCard { bottom: calc(118px + var(--sab)); }
 }
 

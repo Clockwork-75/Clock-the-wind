@@ -702,7 +702,16 @@ function openSheet(tab) {
   ({ course: renderCourseTab, routing: renderRoutingTab, compare: renderCompareTab, analysis: renderAnalysisTab, data: renderDataTab, settings: renderSettingsTab })[tab]();
 }
 $$('.tabs [data-tab]').forEach(b => b.onclick = () => openSheet(b.dataset.tab));
-$('#sheetClose').onclick = () => { $('#sheet').classList.add('hidden'); setEditing(false); };
+const closeSheet = () => { $('#sheet').classList.add('hidden'); setEditing(false); };
+$('#sheetClose').onclick = closeSheet;
+// phone: a tap on the grab bar, or a swipe down on it or on the tab row, closes the panel
+(() => {
+  const sh = $('#sheet'), grab = sh.querySelector('.grab'); let x0 = null, y0 = null;
+  const start = e => { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; };
+  const end = e => { if (y0 == null) return; const dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0; x0 = y0 = null; if (dy > 50 && dy > 1.5 * Math.abs(dx)) closeSheet(); };
+  for (const el of [grab, sh.querySelector('.tabs')]) { el.addEventListener('touchstart', start, { passive: true }); el.addEventListener('touchend', end, { passive: true }); }
+  grab.onclick = closeSheet;
+})();
 $('#btnMenu').onclick = () => $('#sheet').classList.contains('hidden') ? openSheet('data') : $('#sheet').classList.add('hidden');
 $('#fabCourse').onclick = () => openSheet('course');
 $('#modePill').onclick = () => { if (settings.mode === 'race') { setMode('forecast'); toast('Samo prognoza – bove i rute skrivene (staza je sačuvana)'); } else { setMode('race'); zoomCourse(); openSheet('course'); } };
@@ -2366,7 +2375,7 @@ function windOfRoute() {
 function viewCheck() {
   const st = state, s = st.set, H = 3600000, L = [];
   L.push(`GPS: ${gps.status()}${gps.fix ? ` ±${Math.round(gps.fix.acc)} m` : ''} · primljeno ${gps.count}, odbačeno ${gps.rejected} · trag ${gps.track.length}`);
-  L.push(`Verzija 6.0 · izvor ${s ? s.source || s.quality : '–'} · paket izrađen ${s && s.created ? fmtTime(+s.created) : '–'}`);
+  L.push(`Verzija 6.1 · izvor ${s ? s.source || s.quality : '–'} · paket izrađen ${s && s.created ? fmtTime(+s.created) : '–'}`);
   if (!s || !st.wind) { L.push('Nema prognoze na karti'); return L; }
   const f = st.wind, ft = f.times, step = ft.length > 1 ? (ft[1] - ft[0]) / H : 0;
   L.push(`Karta: ${modelById(st.modelId).name} (${st.modelId}) · sloj ${st.layer} · polje je model iz paketa: ${s.fields[st.modelId] === f ? 'da' : 'NE'}`);
@@ -2637,7 +2646,7 @@ function renderSettingsTab() {
     <button id="introPlay" class="btn block">Pokaži animaciju</button>
     <button id="viewCheck" class="btn block">Provjera prikaza</button>
     <div id="viewCheckOut" class="note" style="white-space:pre-line;user-select:text;-webkit-user-select:text"></div>
-    <div class="note">Verzija 6.0 · Instaliraj: Safari → Dijeli → „Dodaj na početni zaslon" (iPhone/iPad) ili Safari → Datoteka → „Dodaj u Dock" (Mac).</div>
+    <div class="note">Verzija 6.1 · Instaliraj: Safari → Dijeli → „Dodaj na početni zaslon" (iPhone/iPad) ili Safari → Datoteka → „Dodaj u Dock" (Mac).</div>
     <h3>Obriši ClockW modele</h3>
     <div id="cwDelBox">${cwDeleteHtml()}</div>
     <h3>Obriši sve</h3>

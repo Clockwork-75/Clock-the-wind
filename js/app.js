@@ -1,6 +1,6 @@
 import { Polar, parsePolarCSV, parsePolarAny } from './polar.js';
 import { recommendSail, SAILS, SAIL_SETS, sailColor } from './sails.js';
-import { M40_VPP, MAT1180_VPP, MAT1180_ORC, FIRST30_VPP, HANSE460_ORC, NEWERA_ORC } from './boatdata.js';
+import { M40_VPP, MAT1180_VPP, MAT1180_ORC, FIRST30_VPP, HANSE460_ORC, NEWERA_ORC, LEELOO_DH, FARABUT_ORC, FIRST30_ORC26 } from './boatdata.js';
 import { decodeLandmask, isLand, snapToSea } from './landmask.js';
 import { loadBathy, routingMask, depthAt } from './bathy.js';
 import { sample, lastTime, fillTimeGaps } from './field.js';
@@ -253,6 +253,7 @@ const BOAT_GROUPS = [
   { id: 'fugu', name: 'Fugu', type: 'First 30 JK', draft: 1.9 },
   { id: 'nikola', name: 'Hanse 460 Grampi', type: 'charter', draft: 2.27 },
   { id: 'newera', name: 'Newera', type: 'Reacher 780', draft: 1.8 },
+  { id: 'farabut', name: 'Farabut', type: 'Akilaria 9.50', draft: 2.4 },
 ];
 let boats = [];
 async function loadBoats() {
@@ -262,10 +263,13 @@ async function loadBoats() {
     { id: 'melges40', group: 'clockwork', kind: 'vpp', name: 'Clockwork · Melges 40 – VPP (Botin)', src: M40_VPP, sails: 'melges40', builtin: true },
     ...(csv ? [{ id: 'melges40-orc', group: 'clockwork', kind: 'orc', name: 'Clockwork · Melges 40 – ORC', src: parsePolarCSV(csv), sails: 'melges40', builtin: true }] : []),
     { id: 'leeloo', group: 'leeloo', kind: 'vpp', name: 'LeeLoo · Mat 11.80 – VPP (North Sails)', src: MAT1180_VPP, sails: 'mat1180', builtin: true },
-    { id: 'leeloo-orc', group: 'leeloo', kind: 'orc', name: 'LeeLoo · Mat 11.80 – ORC 2025', src: MAT1180_ORC, sails: 'mat1180', builtin: true },
+    { id: 'leeloo-orc', group: 'leeloo', kind: 'orc', label: 'ORC 2025', name: 'LeeLoo · Mat 11.80 – ORC 2025', src: MAT1180_ORC, sails: 'mat1180', builtin: true },
+    { id: 'leeloo-dh', group: 'leeloo', kind: 'orc', label: 'ORC Double Handed 2026', name: 'LeeLoo · Mat 11.80 – ORC Double Handed 2026 (CRO 8882)', src: LEELOO_DH, sails: 'mat1180', builtin: true },
     { id: 'fugu', group: 'fugu', kind: 'vpp', name: 'Fugu · First 30 JK – polar (Bénéteau/JK)', src: FIRST30_VPP, sails: 'none', builtin: true },
+    { id: 'fugu-orc26', group: 'fugu', kind: 'orc', label: 'ORC/IMS 2026 (trimmer targets)', name: 'Fugu · First 30 JK – ORC/IMS 2026 (trimmer targets)', src: FIRST30_ORC26, sails: 'none', builtin: true },
     { id: 'nikola', group: 'nikola', kind: 'orc', name: 'Hanse 460 Grampi – ORC (Hanse 460, 2023)', src: HANSE460_ORC, sails: 'none', builtin: true },
     { id: 'newera', group: 'newera', kind: 'orc', name: 'Newera · Reacher 780 – ORC Double Handed 2026 (CRO 2804)', src: NEWERA_ORC, sails: 'none', builtin: true },
+    { id: 'farabut', group: 'farabut', kind: 'orc', name: 'Farabut · Akilaria 9.50 – ORC Double Handed 2026 (CRO 14)', src: FARABUT_ORC, sails: 'none', builtin: true },
     ...user,
   ];
   selectBoat(settings.boatId, true);
@@ -1703,7 +1707,7 @@ function boatPickerHtml() {
   const variants = g ? boats.filter(x => x.group === g.id) : [];
   return `<div class="seg boatseg">${BOAT_GROUPS.filter(gr => boats.some(x => x.group === gr.id)).map(gr => `<button data-bgroup="${gr.id}" class="${g && g.id === gr.id ? 'on' : ''}">⛵ ${gr.name} <small>${gr.type}</small></button>`).join('')}
       ${others.map(x => `<button data-boat="${x.id}" class="${x.id === b.id ? 'on' : ''}">${x.name}</button>`).join('')}</div>
-    ${variants.length > 1 ? `<div class="seg small">${variants.map(x => `<button data-boat="${x.id}" class="${x.id === b.id ? 'on' : ''}">${x.kind === 'vpp' ? 'VPP (dizajnerski)' : 'ORC certifikat'}</button>`).join('')}</div>` : ''}
+    ${variants.length > 1 ? `<div class="seg small">${variants.map(x => `<button data-boat="${x.id}" class="${x.id === b.id ? 'on' : ''}">${x.label || (x.kind === 'vpp' ? 'VPP (dizajnerski)' : 'ORC certifikat')}</button>`).join('')}</div>` : ''}
     <div class="note">${b.kind === 'vpp' ? '<b>VPP</b>: puna tablica brzina i target kutova od dizajnera – najdetaljnije. Teoretski maksimum: za stvarnu formu posade spusti učinkovitost (npr. 92–96 %).' : b.kind === 'orc' ? '<b>ORC</b>: polar iz ORC certifikata – konzervativniji, manje točaka.' : 'Uvezeni polar.'}${sailSetOf(b) ? ` Jedra: ${SAIL_SETS[sailSetOf(b)].name}.` : ''}</div>`;
 }
 function bindBoatPicker(el, rerender) {
@@ -2380,7 +2384,7 @@ function windOfRoute() {
 function viewCheck() {
   const st = state, s = st.set, H = 3600000, L = [];
   L.push(`GPS: ${gps.status()}${gps.fix ? ` ±${Math.round(gps.fix.acc)} m` : ''} · primljeno ${gps.count}, odbačeno ${gps.rejected} · trag ${gps.track.length}`);
-  L.push(`Verzija 6.2 · izvor ${s ? s.source || s.quality : '–'} · paket izrađen ${s && s.created ? fmtTime(+s.created) : '–'}`);
+  L.push(`Verzija 7.0 · izvor ${s ? s.source || s.quality : '–'} · paket izrađen ${s && s.created ? fmtTime(+s.created) : '–'}`);
   if (!s || !st.wind) { L.push('Nema prognoze na karti'); return L; }
   const f = st.wind, ft = f.times, step = ft.length > 1 ? (ft[1] - ft[0]) / H : 0;
   L.push(`Karta: ${modelById(st.modelId).name} (${st.modelId}) · sloj ${st.layer} · polje je model iz paketa: ${s.fields[st.modelId] === f ? 'da' : 'NE'}`);
@@ -2651,7 +2655,7 @@ function renderSettingsTab() {
     <button id="introPlay" class="btn block">Pokaži animaciju</button>
     <button id="viewCheck" class="btn block">Provjera prikaza</button>
     <div id="viewCheckOut" class="note" style="white-space:pre-line;user-select:text;-webkit-user-select:text"></div>
-    <div class="note">Verzija 6.2 · Instaliraj: Safari → Dijeli → „Dodaj na početni zaslon" (iPhone/iPad) ili Safari → Datoteka → „Dodaj u Dock" (Mac).</div>
+    <div class="note">Verzija 7.0 · Instaliraj: Safari → Dijeli → „Dodaj na početni zaslon" (iPhone/iPad) ili Safari → Datoteka → „Dodaj u Dock" (Mac).</div>
     <h3>Obriši ClockW modele</h3>
     <div id="cwDelBox">${cwDeleteHtml()}</div>
     <h3>Obriši sve</h3>

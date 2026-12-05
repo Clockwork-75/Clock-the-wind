@@ -3,7 +3,7 @@
 // DWD (ICON-D2, ICON-EU), ECMWF (IFS 0.25°) and NOAA (GFS), plus waves/currents and – if possible – ICON-2I
 // from Open-Meteo, crops everything to the Adriatic and writes one compact package (data/latest.ctw).
 // No API limits apply to the open-data sources.  Usage: node tools/cloud/build_package.mjs data/latest.ctw
-import { writeFileSync, mkdirSync } from 'node:fs';
+import { writeFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { decodeGrib, cropMsg, gribToField } from '../../js/grib.js';
@@ -45,27 +45,18 @@ const toAB = b => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
 function addMsgs(buf, msgs, box = BBOX, name = null) { for (const m of decodeGrib(toAB(buf), name ? { name } : {})) { const c = cropMsg(m, box); if (c) msgs.push(c); } }
 
 // ---------------- DWD ICON (D2 / EU) ----------------
+// Since December 2026 DWD publishes ICON only on its native triangular grid (weather/nwp/v1/…, CCSDS-packed GRIB2).
+// tools/cloud/icon_native.py (eccodes) reads it and puts it on a regular lat-lon grid over the Adriatic.
 async function dwd(kind) {
-  const every = kind === 'd2' ? 3 : 6, max = kind === 'd2' ? 48 : 120;
-  const url = (run, h, v) => kind === 'd2'
-    ? `https://opendata.dwd.de/weather/nwp/icon-d2/grib/${hh(run)}/${v}/icon-d2_germany_regular-lat-lon_single-level_${ymd(run)}${hh(run)}_${pad(h, 3)}_2d_${v}.grib2.bz2`
-    : `https://opendata.dwd.de/weather/nwp/icon-eu/grib/${hh(run)}/${v}/icon-eu_europe_regular-lat-lon_single-level_${ymd(run)}${hh(run)}_${pad(h, 3)}_${v.toUpperCase()}.grib2.bz2`;
-  let run = Math.floor((Date.now() - 1.5 * H) / (every * H)) * every * H;
-  for (let k = 0; k < 4 && !(await exists(url(run, max, 'u_10m'))); k++) run -= every * H; // whole run must be complete
-  const steps = [];
-  for (let h = 0; h <= max; h += (kind === 'eu' && h >= 78) ? 3 : 1) { const v = run + h * H; if (v >= t0 && v <= t1) steps.push(h); }
-  const msgs = [];
-  // rain (total since the run start → mm/h in gribToField), instability (CAPE) and, ICON-D2 only, the lightning potential index
-  const RN = { tot_prec: 'precipAcc', cape_ml: 'cape', lpi: 'lpi' };
-  // ICON-D2 ends at ~43.2° N (no Vis, Lastovo, Korčula, Dubrovnik, Jabuka) and is the package's heaviest grid: wind only.
-  // Rain and thunderstorms come from two models that cover the whole Adriatic: ICON-EU and ECMWF.
-  const vars = ['u_10m', 'v_10m', 'vmax_10m', 'pmsl', 'relhum_2m', 't_2m', ...(kind === 'eu' ? ['tot_prec', 'cape_ml'] : [])];
-  await pool(steps.flatMap(h => vars.map(v => [h, v])), 8, async ([h, v]) => {
-    const b = await get(url(run, h, v)); if (!b) return;
-    const raw = bunzip(b); if (raw) addMsgs(raw, msgs, BBOX, RN[v] || null);
-  });
-  log(`ICON-${kind.toUpperCase()} run ${ymd(run)} ${hh(run)}z: ${msgs.length} polja`);
-  const f = gribToField(msgs, null, kind === 'd2' ? 'dir_icon_d2' : 'dir_icon_eu'); f.run = { runInit: run }; return f;
+  const tmp = `/tmp/icon_${kind}.bin`;
+  const r = spawnSync('python3', [join(dirname(new URL(import.meta.url).pathname), 'icon_native.py'), kind, String(t0), String(t1), String(BBOX.s), String(BBOX.n), String(BBOX.w), String(BBOX.e), tmp], { encoding: 'utf8', maxBuffer: 1 << 26 });
+  if (r.stderr) log(r.stderr.trim());
+  if (r.status !== 0) throw new Error((r.stderr || r.error && r.error.message || 'icon_native.py').trim().split('\n').pop());
+  const buf = readFileSync(tmp), hl = buf.readUInt32LE(4), hdr = JSON.parse(buf.toString('utf8', 8, 8 + hl));
+  const n = hdr.grid.ni * hdr.grid.nj, base = 8 + hl;
+  const msgs = hdr.msgs.map((m, k) => ({ name: m.name, valid: m.valid, grid: hdr.grid, vals: new Float32Array(buf.buffer.slice(buf.byteOffset + base + k * n * 4, buf.byteOffset + base + (k + 1) * n * 4)) }));
+  log(`ICON-${kind.toUpperCase()} run ${ymd(hdr.run)} ${hh(hdr.run)}z: ${msgs.length} polja`);
+  const f = gribToField(msgs, null, kind === 'd2' ? 'dir_icon_d2' : 'dir_icon_eu'); f.run = { runInit: hdr.run }; return f;
 }
 
 // ---------------- ECMWF open data (IFS 0.25°) ----------------
@@ -120,8 +111,8 @@ async function arpege() {
   const probe = async u => { try { const r = await fetch(u, { headers: { ...UA, Range: 'bytes=0-15' } }); const ok = r.ok || r.status === 206; try { await r.arrayBuffer(); } catch { } return ok; } catch { return false; } };
   let run = Math.floor((Date.now() - 3 * H) / (6 * H)) * 6 * H, host = null, RANGES = null;
   for (let k = 0; k < 6 && !host; k++) {
-    for (const h of HOSTS) { for (const set of SETS) if (await probe(url(h, run, set[0]))) { host = h; RANGES = set; break; } if (host) break; }
-    if (!host) { log(`ARPEGE: run ${stamp(run)} nije nađen`); run -= 6 * H; }
+    for (const h of HOSTS) { for (const set of SETS) if (await probe(url(h, run, set[0])) && await probe(url(h, run, set[set.length - 1]))) { host = h; RANGES = set; break; } if (host) break; }   // the whole run must be published, its last part too
+    if (!host) { log(`ARPEGE: run ${stamp(run)} nije nađen ili još nije cijeli`); run -= 6 * H; }
   }
   if (!host) throw new Error('ARPEGE: nijedan run nije dostupan');
   log(`ARPEGE: ${url(host, run, RANGES[0])}`);

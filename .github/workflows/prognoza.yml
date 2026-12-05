@@ -23,6 +23,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Alati za ICON (DWD izvorna mreža – eccodes)
+        run: pip install --quiet eccodes numpy scipy 2>&1 | tail -2
+        continue-on-error: true
       - name: Izradi paket prognoze
         run: node tools/cloud/build_package.mjs data/latest.ctw
         env:

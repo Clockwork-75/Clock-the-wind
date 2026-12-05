@@ -39,6 +39,7 @@ const ready = p => p.waitForFunction(() => window.ctw && window.ctw.state.set &&
     return { n: rs.length, ok: rs.filter(x => x.ok).length, err: rs.filter(x => !x.ok).map(x => x.model + ': ' + x.error), start: r && r.track && r.track[0], t: r && (r.startTime || (r.track && r.track[0] && r.track[0].t)),
       liveFrom: r && r.liveFrom, gpsOn: c.gps ? c.gps.on : 'n/a', setGps: c.settings.gps, wasOn: c._gpsLog.includes(true), toast: (document.querySelector('#toast') || {}).textContent }; });
   console.log(JSON.stringify(r1));
+  console.log('D2:', JSON.stringify(await p.evaluate(() => { const f = window.ctw.state.set.fields.dir_icon_d2; if (!f) return null; const e = { s: f.lat0, n: f.lat0 + f.dlat * (f.ny - 1), w: f.lon0, e: f.lon0 + f.dlon * (f.nx - 1) }; return { e, t0: new Date(f.times[0]).toISOString(), until: new Date(f.validUntil).toISOString(), nt: f.times.length }; })));
   ok(r1.ok > 0, `ruta odavde izračunata (${r1.ok}/${r1.n} modela)`);
   ok(r1.start && Math.abs(r1.start.lat - POS.latitude) < 0.02 && Math.abs(r1.start.lon - POS.longitude) < 0.02, 'ruta kreće s GPS pozicije');
   ok(r1.t && Math.abs(r1.t - t0) < 5 * 60000, 'ruta kreće sada');
@@ -55,9 +56,9 @@ const ready = p => p.waitForFunction(() => window.ctw && window.ctw.state.set &&
   await p.waitForTimeout(500);
   ok(await p.isVisible('#gpsCard #gpsRoute'), 'sažeta GPS kartica: „Ruta odavde, sada“ vidljiva');
   await p.screenshot({ path: 'shots/gps_card_min.png' });
-  await p.evaluate(() => { window.ctw.state.routes = {}; });
+  await p.evaluate(() => Object.values(window.ctw.state.routes).forEach(r => r && (r._old = 1)));
   await p.click('#gpsCard #gpsRoute');
-  await p.waitForFunction(() => Object.values(window.ctw.state.routes).some(r => r && r.live), null, { timeout: 240000 });
+  await p.waitForFunction(() => Object.values(window.ctw.state.routes).some(r => r && r.live && !r._old), null, { timeout: 240000 });
   await p.waitForTimeout(1000);
   ok(await p.evaluate(() => window.ctw.gps.on && window.ctw.settings.gps), 'GPS uključen ⌖ ostaje uključen nakon rute');
   await ctx.close();

@@ -1722,8 +1722,17 @@ function renderRoutingTab() {
   if (!state.routeModels) state.routeModels = routable.filter(id => !isClockW(id));   // ClockW: only when you tick it
   const stale = Object.values(state.routes).some(r => r.stale);
   const autoNext = gps.routable() ? gpsNextIdx(gps.best) : null;
-  const liveNext = Math.max(1, Math.min(course.marks.length - 1, autoNext || state.liveNext || 1));
+  const liveNext = autoNext || state.liveNext || 0;   // 0 → 'automatski'
+  const nRun = state.routeModels.filter(x => routable.includes(x)).length;
+  const here = GPS_UI && course.marks.length >= 2;
   el.innerHTML = `
+    ${here ? `<h3>Izračunaj rutu</h3>
+    <div class="routepick">
+      <button id="btnRunTop" class="btn primary" ${s ? '' : 'disabled'}>▶ Od starta<small>${fmtTime(start)} · ${nRun} ${nRun === 1 ? 'model' : 'modela'}</small></button>
+      <button id="btnGps" class="btn primary" ${s && !gpsRouting ? '' : 'disabled'}>📍 Odavde, sada<small>moja pozicija → cilj</small></button>
+    </div>
+    ${course.marks.length > 2 ? `<div class="row"><label>Sljedeća oznaka (za „odavde“)</label><select id="nextMark"><option value="">automatski</option>${course.marks.slice(1).map((m, i) => `<option value="${i + 1}" ${i + 1 === liveNext ? 'selected' : ''}>${escH(m.name)}</option>`).join('')}</select></div>` : ''}
+    <div class="note">„Odavde, sada“ uzima točnu GPS poziciju i sadašnje vrijeme i računa rutu preko preostalih oznaka do cilja. ${gps.on ? '' : 'GPS se upali samo da uhvati poziciju i odmah se sam ugasi (štedi bateriju).'}</div>` : ''}
     <h3>Brod</h3>
     ${boatPickerHtml()}
     <div class="row"><label>Učinkovitost (% polara)</label><input type="number" id="eff" min="60" max="110" value="${settings.efficiency}"></div>
@@ -1743,12 +1752,7 @@ function renderRoutingTab() {
     <div class="row"><label>Vremenski korak (min)</label><select id="dtMin">${[5, 10, 15, 20, 30].map(v => `<option ${+settings.dtMin === v ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
     <div class="row"><label>Uključi morske struje</label><input type="checkbox" id="useCur" ${settings.useCurrents ? 'checked' : ''}></div>
     <div class="row"><label>Gubitak brzine u valovima</label><input type="checkbox" id="wavP" ${settings.wavePenalty ? 'checked' : ''}></div>
-    <button id="btnRun" class="btn primary block" ${s ? '' : 'disabled'}>Izračunaj rute od starta (${state.routeModels.filter(x => routable.includes(x)).length} modela)</button>
-    <h3>Tijekom regate</h3>
-    <div class="row"><label>Sljedeća oznaka</label><select id="nextMark">${course.marks.slice(1).map((m, i) => `<option value="${i + 1}" ${i + 1 === liveNext ? 'selected' : ''}>${escH(m.name)}</option>`).join('')}</select></div>
-    ${autoNext ? '<div class="note">Sljedeća oznaka je predložena prema GPS poziciji na ruti – provjeri je.</div>' : ''}
-    <button id="btnGps" class="btn block" ${s ? '' : 'disabled'}>📍 Ruta od moje pozicije, sada</button>
-    <div class="note">Koristi GPS uređaja samo ako je pozicija svježa i točna (±${GPS.usable} m ili bolje); inače se ruta ne računa. ${gps.on ? '' : 'GPS se uključuje okruglim gumbom s nišanom na karti.'}</div>
+    <button id="btnRun" class="btn primary block" ${s ? '' : 'disabled'}>Izračunaj rute od starta (${nRun} modela)</button>
     ${state.planRoutes ? '<button id="btnPlanBack" class="btn block">↩ Vrati rute izračunate od starta</button>' : ''}
     <div id="runStatus"></div>
     ${Object.keys(state.routes).length ? '<button id="btnClearRoutes" class="btn block danger">🗑 Obriši rute (zauvijek)</button>' : ''}
@@ -1763,9 +1767,10 @@ function renderRoutingTab() {
   el.querySelector('#chgStart').onclick = () => openSheet('course');
   el.querySelectorAll('.check input').forEach(i => i.onchange = () => { state.routeModels = [...el.querySelectorAll('.check input:checked')].map(x => x.value); renderRoutingTab(); });
   el.querySelector('#btnRun').onclick = () => runRouting(state.routeModels.filter(x => routable.includes(x)));
+  const rt = el.querySelector('#btnRunTop'); if (rt) rt.onclick = () => runRouting(state.routeModels.filter(x => routable.includes(x)));
   const cr1 = el.querySelector('#btnClearRoutes'); if (cr1) armDelete(cr1, 'Rute su obrisane (staza je ostala)', async () => { await clearRoutes(); renderRoutingTab(); });
-  el.querySelector('#nextMark').onchange = e => { state.liveNext = +e.target.value; e.target.classList.remove('ask'); };
-  el.querySelector('#btnGps').onclick = () => routeFromGps(+el.querySelector('#nextMark').value);
+  const nm = el.querySelector('#nextMark'); if (nm) nm.onchange = e => { state.liveNext = +e.target.value || 0; e.target.classList.remove('ask'); };
+  const bg = el.querySelector('#btnGps'); if (bg) bg.onclick = () => routeFromGps(nm && +nm.value ? +nm.value : null);
   const pb = el.querySelector('#btnPlanBack'); if (pb) pb.onclick = () => {
     const p = state.planRoutes; state.planRoutes = null; state.routes = p.routes; state.selected = p.selected; state.routesSaved = p.saved;
     drawRoutes(); renderRoutingTab(); toast('Vraćene su rute izračunate od starta');
@@ -2375,7 +2380,7 @@ function windOfRoute() {
 function viewCheck() {
   const st = state, s = st.set, H = 3600000, L = [];
   L.push(`GPS: ${gps.status()}${gps.fix ? ` ±${Math.round(gps.fix.acc)} m` : ''} · primljeno ${gps.count}, odbačeno ${gps.rejected} · trag ${gps.track.length}`);
-  L.push(`Verzija 6.1 · izvor ${s ? s.source || s.quality : '–'} · paket izrađen ${s && s.created ? fmtTime(+s.created) : '–'}`);
+  L.push(`Verzija 6.2 · izvor ${s ? s.source || s.quality : '–'} · paket izrađen ${s && s.created ? fmtTime(+s.created) : '–'}`);
   if (!s || !st.wind) { L.push('Nema prognoze na karti'); return L; }
   const f = st.wind, ft = f.times, step = ft.length > 1 ? (ft[1] - ft[0]) / H : 0;
   L.push(`Karta: ${modelById(st.modelId).name} (${st.modelId}) · sloj ${st.layer} · polje je model iz paketa: ${s.fields[st.modelId] === f ? 'da' : 'NE'}`);
@@ -2634,7 +2639,7 @@ function renderSettingsTab() {
     ${sailSetOf(state.boat) ? `<h3>Crossover jedara – ${state.boat.group === 'leeloo' ? 'LeeLoo' : 'Clockwork'}</h3>
     <div class="note">${sailSetOf(state.boat) === 'mat1180' ? 'Iz North Sails MAT1180 crossover charta V1d (J1–J4, A0/MH, A1.5, A2, A4, A5, 1. kratež) – jedro za svaku ćeliju TWA × TWS.' : 'Digitalizirano iz North Sails charta (J1–J4, FRO, A1.5/A2/A4/A5, jib strut, 1. kratež).'} Za uvezene brodove ruta prikazuje kurs (kroz/bočni/krma).</div>
     <canvas class="chart" id="xoverChart" style="height:240px"></canvas>` : ''}
-    ${gpsSettingsHtml()}
+    ${GPS_UI ? gpsSettingsHtml() : ''}
     <h3>Izvori podataka</h3>
     <div class="row"><label>Open-Meteo komercijalni API ključ</label></div>
     <div class="row"><input type="password" id="apikey" class="field" style="flex:1" placeholder="prazno = besplatni limit" value="${settings.apiKey}" autocomplete="off"></div>
@@ -2646,7 +2651,7 @@ function renderSettingsTab() {
     <button id="introPlay" class="btn block">Pokaži animaciju</button>
     <button id="viewCheck" class="btn block">Provjera prikaza</button>
     <div id="viewCheckOut" class="note" style="white-space:pre-line;user-select:text;-webkit-user-select:text"></div>
-    <div class="note">Verzija 6.1 · Instaliraj: Safari → Dijeli → „Dodaj na početni zaslon" (iPhone/iPad) ili Safari → Datoteka → „Dodaj u Dock" (Mac).</div>
+    <div class="note">Verzija 6.2 · Instaliraj: Safari → Dijeli → „Dodaj na početni zaslon" (iPhone/iPad) ili Safari → Datoteka → „Dodaj u Dock" (Mac).</div>
     <h3>Obriši ClockW modele</h3>
     <div id="cwDelBox">${cwDeleteHtml()}</div>
     <h3>Obriši sve</h3>
@@ -2677,7 +2682,7 @@ function renderSettingsTab() {
   };
   el.querySelector('#introT').onchange = e => { try { localStorage.setItem('ctw.intro', e.target.checked ? 'on' : 'off'); } catch { /* ignore */ } };
   el.querySelector('#introPlay').onclick = () => playIntro({ force: true });
-  bindCwDelete(el); bindGpsSettings(el);
+  bindCwDelete(el); if (GPS_UI) bindGpsSettings(el);
   el.querySelector('#clearData').onclick = async () => { if (!confirm('Obrisati spremljene prognoze i rute?')) return; await kv.del('forecast:latest'); await kv.del('routes:savedByCourse'); await kv.del('routes:saved'); await kv.del('routes:latest'); state.routes = {}; state.routesSaved = false; drawRoutes(); useSet(null); toast('Obrisano'); };
   drawPolarChart($('#polarChart'));
   if ($('#xoverChart')) drawXover($('#xoverChart'));
@@ -2720,6 +2725,10 @@ function drawXover(cv) {
 map.createPane('gps'); map.getPane('gps').style.zIndex = 470;
 const gpsLayer = L.layerGroup().addTo(map);
 let gpsMk = null, gpsAccC = null, gpsLines = [], gpsDrawn = 0, gpsWantCenter = false, gpsDeniedTold = false, gpsSaveT = 0, wakeLock = null, gpsHintT = 0;
+// GPS only on iPhone / iPad / phones – on a computer (Mac app, desktop browser) it is hidden altogether
+const GPS_UI = (() => { try { return /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) || matchMedia('(pointer: coarse)').matches; } catch { return false; } })();
+document.body.classList.toggle('nogps', !GPS_UI);
+let gpsRouting = false;   // a 'route from here' is running
 const gps = new Gps({ onUpdate: () => { try { gpsRender(); } catch (e) { noteErr(e); } } });
 const escH = t => String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
 const GPS_ERR = {
@@ -2859,8 +2868,8 @@ function gpsRender() {
       if (v.r.stale) rows += `<div class="gr warn">Ruta je izračunata za drugu stazu/start/brod.</div>`;
     } else if (settings.mode === 'race' && course.marks.length >= 2) rows += `<div class="gr muted">Nema rute za usporedbu – izračunaj je.</div>`;
     if (pf) rows += `<div class="gr">Brzina = <b class="${pf.pct < 85 ? 'late' : pf.pct > 108 ? 'early' : ''}">${Math.round(pf.pct)} % polare</b> <span class="muted">(prognoza ${pf.tws.toFixed(0)} kn, TWA ${Math.round(pf.twa)}°)</span></div>`;
-    if (settings.mode === 'race' && state.set && course.marks.length >= 2) rows += `<button id="gpsRoute" class="btn primary block">Ruta odavde, sada</button>`;
   }
+  if (settings.mode === 'race' && state.set && course.marks.length >= 2) rows += `<button id="gpsRoute" class="btn primary block" ${gpsRouting ? 'disabled' : ''}>${gpsRouting ? 'Računam rutu odavde…' : '📍 Ruta odavde, sada'}</button>`;
   const html = `<div class="gh"><span class="gdot ${cls}"></span><b>GPS</b><span class="gacc">${live || st === 'poor' ? accTxt : ''}</span><span class="gst">${status}</span>
       <span class="gbtns"><button id="gpsCtr" title="Centriraj kartu na brod" aria-label="Centriraj">⌖</button><button id="gpsMinB" title="Sažmi / proširi" aria-label="Sažmi">${settings.gpsMin ? '▸' : '▾'}</button></span></div>
     ${fresh ? `<div class="gbig"><span><small>SOG</small><b>${f.sog === f.sog ? f.sog.toFixed(1) : '–'}</b><i>kn</i></span><span><small>COG</small><b>${f.cog === f.cog ? Math.round(f.cog) % 360 + '°' : '–'}</b></span>${settings.gpsMin ? '' : `<span class="gpos">${fmtLatLon(f.lat, f.lon)}</span>`}</div>` : ''}
@@ -2873,22 +2882,25 @@ function gpsRender() {
   }
 }
 // route from where the boat really is, now. idx = the next mark to round (null → worked out from the route, else asked)
-let gpsRouting = false;
+const routingTabRefresh = () => { const b = $('#btnGps'); if (b) b.disabled = gpsRouting || !state.set; };
 async function routeFromGps(idx = null) {
   if (gpsRouting) return;
   if (!state.set) return toast('Prvo preuzmi prognozu (kartica Prognoza)', 4000);
   if (course.marks.length < 2) return toast('Staza nema start i cilj', 4000);
-  gpsRouting = true;
+  gpsRouting = true; gpsRender(); routingTabRefresh();
+  // one-shot: if GPS was off, it is switched on only to get an accurate position and off again right after (battery)
+  const oneShot = !gps.on;
+  const done = () => { if (oneShot && gps.on && !settings.gps) { gps.stop(); gpsWake(); gpsRender(); return true; } return false; };
   try {
     if (settings.mode !== 'race') setMode('race');
-    if (!gps.routable()) toast('Tražim točnu GPS poziciju…', 5000);
+    if (!gps.routable()) toast(oneShot ? 'Palim GPS samo za ovu rutu – tražim točnu poziciju…' : 'Tražim točnu GPS poziciju…', 5000);
     let f;
-    try { f = await gps.waitRoutable(); } catch (e) { gpsRender(); return toast(gpsErrText(e.message), 8000); }
-    if (!settings.gps) { settings.gps = true; saveSettings(); }
+    try { f = await gps.waitRoutable(); } catch (e) { done(); gpsRender(); return toast(gpsErrText(e.message), 8000); }
+    if (done()) toast(`Pozicija uhvaćena (±${Math.round(f.acc)} m) – GPS je opet ugašen, računam rutu…`, 4000);
     if (idx == null) idx = gpsNextIdx(f);
     if (idx == null) {
       if (course.marks.length === 2) idx = 1;
-      else { openSheet('routing'); const s = $('#nextMark'); if (s) s.classList.add('ask'); return toast('Odaberi sljedeću oznaku pa dodirni „Ruta od moje pozicije“', 5000); }
+      else { openSheet('routing'); const s = $('#nextMark'); if (s) s.classList.add('ask'); return toast('Odaberi sljedeću oznaku pa dodirni „Odavde, sada“', 5000); }
     }
     idx = Math.max(1, Math.min(course.marks.length - 1, idx | 0));
     const now = Math.floor(Date.now() / 60000) * 60000;
@@ -2901,7 +2913,7 @@ async function routeFromGps(idx = null) {
     if (state.landAt && state.landAt(f.lat, f.lon)) toast('Pozicija je po karti na kopnu (vez/marina?) – ruta kreće s najbližeg mora', 5000);
     const from = { name: 'Moja pozicija', lat: +f.lat.toFixed(6), lon: +f.lon.toFixed(6) };
     await runRouting(ids, { marks: [from, ...course.marks.slice(idx)], startTime: now, from: idx });
-  } finally { gpsRouting = false; }
+  } finally { done(); gpsRouting = false; gpsRender(); routingTabRefresh(); }
 }
 function gpsExportGpx() {
   if (!gps.track.length) return toast('Trag je prazan');
@@ -2962,7 +2974,7 @@ addEventListener('online', netStatus); addEventListener('offline', netStatus); n
   particleLayer.start();
   // GPS: the saved track comes back; the position is switched on by itself only if you left it on
   gps.loadTrack(await kv.get('gps:track').catch(() => null)); gpsDrawTrack();
-  if (settings.gps) gpsToggle(true, false); else gpsRender();
+  if (settings.gps && GPS_UI) gpsToggle(true, false); else gpsRender();
   map.invalidateSize();
   // the map must always fill the screen: after turning the iPad, Split View or a toolbar change iOS sometimes reports the
   // new size late – the map then kept the old width and the right part of the screen stayed white
@@ -2993,7 +3005,7 @@ addEventListener('online', netStatus); addEventListener('offline', netStatus); n
   setInterval(() => { if (!state.set) return; if (pruneClockW(state.set)) { saveForecast(state.set); useSet(state.set); } setTime(state.time); }, 60000); // keep countdown fresh · expired ClockW go
 })();
 window.ctw = { state, settings, course, map, gps, rulerFn: { rulerToggle, rulerClick, rhumb, ruler }, gpsFn: { gpsVsRoute, gpsPerf, routeFromGps, gpsToggle, gpsRender },
-  fn: { viewCheck, courseKey, savedMap, showSavedRoutes, saveRoutes, clearCourse, clearRoutes, busy: () => dlBusy || longBusy, uncovered: () => uncoveredShare(), setExtent, dlArea, replayPlay, replayPause, showBoatInfo, setRouteView, deviation, manoeuvres, okRoutes, runRouting, loadCloud, drawCourse, setTime, openSheet, selectModel, renderDataTab, startAreaPick, exportPackage, importPackage, routeAt, longCovered: () => longCovered(state.set), fcDays, doDownload, useSet, dbg: () => { const s = state.set; return { dl: dlBusy, long: longBusy, pend: !!pendingLong, fill: !!fillTimer, unc: +(uncoveredShare() * 100).toFixed(1), t: new Date(state.time).toISOString().slice(5, 16), mode: settings.mode, area: areaSel(), src: settings.source, z: map.getZoom(), lt: s && s.longTried ? Math.round((Date.now() - s.longTried) / 1000) : null, models: s ? s.models.map(id => id.replace('dir_', '') + ':' + (s.fields[id].times ? new Date(ownEnd(s.fields[id])).toISOString().slice(5, 13) : '?')).join(' ') : '', txt: (($('#dlText') || {}).textContent || '').slice(0, 60), toast: (($('#toast') || {}).textContent || '').slice(0, 50) }; },
+  fn: { viewCheck, courseKey, savedMap, showSavedRoutes, saveRoutes, clearCourse, clearRoutes, busy: () => dlBusy || longBusy, uncovered: () => uncoveredShare(), setExtent, dlArea, replayPlay, replayPause, showBoatInfo, setRouteView, deviation, manoeuvres, okRoutes, runRouting, loadCloud, drawCourse, setTime, openSheet, closeSheet, selectModel, renderDataTab, startAreaPick, exportPackage, importPackage, routeAt, longCovered: () => longCovered(state.set), fcDays, doDownload, useSet, dbg: () => { const s = state.set; return { dl: dlBusy, long: longBusy, pend: !!pendingLong, fill: !!fillTimer, unc: +(uncoveredShare() * 100).toFixed(1), t: new Date(state.time).toISOString().slice(5, 16), mode: settings.mode, area: areaSel(), src: settings.source, z: map.getZoom(), lt: s && s.longTried ? Math.round((Date.now() - s.longTried) / 1000) : null, models: s ? s.models.map(id => id.replace('dir_', '') + ':' + (s.fields[id].times ? new Date(ownEnd(s.fields[id])).toISOString().slice(5, 13) : '?')).join(' ') : '', txt: (($('#dlText') || {}).textContent || '').slice(0, 60), toast: (($('#toast') || {}).textContent || '').slice(0, 50) }; },
     buildMoja: () => { const a = performance.now(); const f = buildMoja(); return { ms: Math.round(performance.now() - a), ok: !!f }; },
     replayFreeze: () => { rp.on = false; cancelAnimationFrame(rp.raf); clearTimeout(rp.bg); },   // test only: stop without redrawing
     showObs: p => showObs(p), viewCheckLite: () => ({ full: rp.full, every: Math.round(rp.every), on: rp.on, heal: rp.heal, err: errLog.slice(-2) }), wx: () => wxLayer, markLayer: () => markLayer, routeLayer: () => routeLayer, wx: () => wxLayer, particles: () => particleLayer, chart: () => chartLayer } };

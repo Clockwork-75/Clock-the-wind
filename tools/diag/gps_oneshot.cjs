@@ -25,6 +25,11 @@ const ready = p => p.waitForFunction(() => window.ctw && window.ctw.state.set &&
   const t0 = Date.now();
   // GPS on/off history while the route runs
   await p.evaluate(() => { const c = window.ctw; c._gpsLog = []; const iv = setInterval(() => c._gpsLog.push(c.gps ? c.gps.on : null), 100); c._gpsIv = iv; });
+  // out-and-back course, no route yet: 'automatski' cannot tell the leg → asks for the next mark (GPS goes off again)
+  await p.click('#btnGps');
+  await p.waitForFunction(() => document.querySelector('#nextMark.ask'), null, { timeout: 60000 }).catch(() => {});
+  ok(await p.evaluate(() => !!document.querySelector('#nextMark.ask') && !window.ctw.gps.on), 'automatski na stazi tamo-natrag: traži oznaku, GPS opet ugašen');
+  await p.selectOption('#nextMark', '1');
   await p.click('#btnGps');
   await p.waitForFunction(() => Object.values(window.ctw.state.routes).some(r => r && r.live), null, { timeout: 240000 });
   await p.waitForTimeout(1500);

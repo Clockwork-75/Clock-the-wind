@@ -2882,6 +2882,16 @@ function gpsRender() {
   }
 }
 // route from where the boat really is, now. idx = the next mark to round (null → worked out from the route, else asked)
+// the next mark from the course alone: the leg the position is clearly nearest to (null when two legs are about as close, e.g. out-and-back)
+function legGuess(f) {
+  const k = Math.cos(f.lat * Math.PI / 180), xy = (la, lo) => [lo * k * 60, la * 60], P = xy(f.lat, f.lon);
+  const d = course.marks.slice(1).map((m, j) => {
+    const A = xy(course.marks[j].lat, course.marks[j].lon), B = xy(m.lat, m.lon), dx = B[0] - A[0], dy = B[1] - A[1], L2 = dx * dx + dy * dy;
+    const t = L2 ? Math.max(0, Math.min(1, ((P[0] - A[0]) * dx + (P[1] - A[1]) * dy) / L2)) : 0;
+    return { i: j + 1, nm: Math.hypot(P[0] - A[0] - t * dx, P[1] - A[1] - t * dy) };
+  }).sort((a, b) => a.nm - b.nm);
+  return d.length === 1 || d[1].nm - d[0].nm > Math.max(1, d[0].nm) ? d[0].i : null;
+}
 const routingTabRefresh = () => { const b = $('#btnGps'); if (b) b.disabled = gpsRouting || !state.set; };
 async function routeFromGps(idx = null) {
   if (gpsRouting) return;
@@ -2898,6 +2908,7 @@ async function routeFromGps(idx = null) {
     try { f = await gps.waitRoutable(); } catch (e) { done(); gpsRender(); return toast(gpsErrText(e.message), 8000); }
     if (done()) toast(`Pozicija uhvaćena (±${Math.round(f.acc)} m) – GPS je opet ugašen, računam rutu…`, 4000);
     if (idx == null) idx = gpsNextIdx(f);
+    if (idx == null && course.marks.length > 2) { idx = legGuess(f); if (idx) toast(`Sljedeća oznaka (procjena po stazi): ${course.marks[idx].name} – ako nije, odaberi je u kartici Routing`, 6000); }
     if (idx == null) {
       if (course.marks.length === 2) idx = 1;
       else { openSheet('routing'); const s = $('#nextMark'); if (s) s.classList.add('ask'); return toast('Odaberi sljedeću oznaku pa dodirni „Odavde, sada“', 5000); }

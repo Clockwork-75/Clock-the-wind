@@ -50,7 +50,10 @@ steps = [h for h in range(0, MAX + 1) if (kind != 'eu' or h <= 78 or h % 3 == 0)
 
 def decode(b):
     h = eccodes.codes_new_from_message(b)
-    try: return eccodes.codes_get_values(h)
+    try:
+        v = eccodes.codes_get_values(h).astype(np.float64)
+        if eccodes.codes_get_long(h, 'bitmapPresent'): v[v == eccodes.codes_get_double(h, 'missingValue')] = np.nan   # cells without data (the model's edge)
+        return v
     finally: eccodes.codes_release(h)
 # the cells' centres: time-invariant fields of the same run (else the newest available)
 def coord(v):
@@ -83,8 +86,9 @@ def job(a):
     v, h = a
     b = get(f'{BASE}{v}/r/{run}/s/{fname(h)}')
     if not b: return None
-    vals = decode(b)
-    g = (vals[idx] * w).sum(1).astype(np.float32); g[out] = np.nan
+    V = decode(b)[idx]; ok = ~np.isnan(V); ws = np.where(ok, w, 0); sw = ws.sum(1)
+    g = (np.where(ok, V, 0) * ws).sum(1) / np.where(sw > 0, sw, 1); g[(sw < 0.5) | out] = np.nan   # only where most of the weight has data
+    g = g.astype(np.float32)
     return (VARS[v], R + h * H, g)
 with cf.ThreadPoolExecutor(8) as ex: res = [x for x in ex.map(job, [(v, h) for h in steps for v in VARS]) if x]
 log(f'run {urllib.parse.unquote(run)}: {len(res)} polja, mreža {ni}×{nj} od {la0:.3f}N {lo0:.3f}E')

@@ -1,14 +1,22 @@
-// Diagnostic: DWD open data new layout (weather/nwp/v1/…) – walk the directory tree towards ICON-EU / ICON-D2
-const ls = async u => { try { const r = await fetch(u); const t = await r.text(); return { st: r.status, names: [...t.matchAll(/href="([^"]+)"/g)].map(m => m[1]).filter(n => n !== '../'), t }; } catch (e) { return { st: 'x ' + e.message, names: [] }; } };
-const show = async u => { const r = await ls(u); console.log(`\n== ${u} HTTP ${r.st}, ${r.names.length}`); console.log(r.names.slice(0, 12).join('  ')); if (r.names.length > 12) console.log('… ' + r.names.slice(-5).join('  ')); return r.names; };
-const root = 'https://opendata.dwd.de/weather/nwp/v1/';
-const a = await show(root);
-for (const n of a.slice(0, 8)) {
-  const b = await show(root + n);
-  for (const m of b.filter(x => /icon|eu|d2|grib|m\//i.test(x)).slice(0, 4)) {
-    const c = await show(root + n + m);
-    for (const o of c.slice(0, 2)) { const d = await show(root + n + m + o); for (const q of d.slice(0, 1)) { const e = await show(root + n + m + o + q); for (const z of e.slice(0, 1)) await show(root + n + m + o + q + z); } }
-  }
+// Diagnostic: DWD open data new layout – the ICON-EU / ICON-D2 paths in content.log, and one file's GRIB grid
+import { execSync } from 'node:child_process'; import fs from 'node:fs';
+const log = await fetch('https://opendata.dwd.de/weather/nwp/content.log.bz2').then(r => r.arrayBuffer());
+fs.writeFileSync('/tmp/c.bz2', Buffer.from(log));
+const sh = c => execSync(c, { maxBuffer: 1e9 }).toString();
+for (const m of ['icon-eu', 'icon-d2']) {
+  console.log(`\n== ${m}: obrasci putanja (bez datuma/koraka)`);
+  console.log(sh(`bzcat /tmp/c.bz2 | grep "^./v1/m/${m}/p/" | cut -d'|' -f1 | sed -E 's#/r/[^/]+/#/r/RUN/#; s#PT[0-9]+H[0-9]+M#PTxxx#' | sort | uniq -c | grep -E "/(U_10M|V_10M|VMAX_10M|PMSL|RELHUM_2M|T_2M|TOT_PREC|CAPE_ML)/" | head -30`));
+  console.log(sh(`bzcat /tmp/c.bz2 | grep "^./v1/m/${m}/p/U_10M/" | cut -d'|' -f1 | sed -E 's#.*/r/([^/]+)/.*#\\1#' | sort | uniq -c | tail -6`));
+  console.log(sh(`bzcat /tmp/c.bz2 | grep "^./v1/m/${m}/p/U_10M/" | sort | tail -3`));
 }
-const log = await fetch('https://opendata.dwd.de/weather/nwp/content.log.bz2').then(r => r.arrayBuffer()).catch(() => null);
-if (log) { const { execSync } = await import('node:child_process'); const fs = await import('node:fs'); fs.writeFileSync('/tmp/c.bz2', Buffer.from(log)); const txt = execSync('bzcat /tmp/c.bz2 | grep -iE "icon-eu|icon_eu|icon-d2|icon_d2" | grep -iE "u_10m|U_10M" | head -8; bzcat /tmp/c.bz2 | wc -l').toString(); console.log('\n== content.log (ICON u_10m):\n' + txt); }
+// one file: GRIB2 section 3 grid template
+const one = sh(`bzcat /tmp/c.bz2 | grep "^./v1/m/icon-eu/p/U_10M/" | grep PT012H | sort | tail -1`).split('|')[0].replace('./', 'https://opendata.dwd.de/weather/nwp/');
+console.log('\nprimjer:', one);
+const b = Buffer.from(await fetch(one).then(r => r.arrayBuffer()));
+console.log('veličina', b.length, 'početak', b.slice(0, 4).toString('latin1'), 'bz2?', b[0] === 0x42 && b[1] === 0x5a);
+if (b.slice(0, 4).toString('latin1') === 'GRIB') {
+  let o = 16; while (o < b.length - 4) { const len = b.readUInt32BE(o), sec = b[o + 4]; if (sec === 3) { console.log('sekcija 3: broj točaka', b.readUInt32BE(o + 6), 'predložak mreže 3.' + b.readUInt16BE(o + 12)); if (b.readUInt16BE(o + 12) === 0) { console.log('Ni', b.readUInt32BE(o + 30), 'Nj', b.readUInt32BE(o + 34), 'lat1', b.readInt32BE(o + 46) / 1e6, 'lon1', b.readInt32BE(o + 50) / 1e6, 'lat2', b.readInt32BE(o + 55) / 1e6, 'lon2', b.readInt32BE(o + 59) / 1e6); } }
+    if (sec === 5) console.log('sekcija 5: predložak pakiranja 5.' + b.readUInt16BE(o + 9));
+    if (sec === 4) console.log('sekcija 4: predložak 4.' + b.readUInt16BE(o + 7), 'param', b[o + 9], b[o + 10]);
+    o += len; if (b.slice(o, o + 4).toString('latin1') === '7777') break; }
+}

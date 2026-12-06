@@ -32,7 +32,13 @@ const info = p => p.evaluate(() => {
     if (bm) { await bm.click(); await p.waitForTimeout(6000); }
     console.log(label, '3 nakon Analiza/MOJA', JSON.stringify(await info(p)));
     await p.evaluate(() => window.ctw.fn.openSheet('routing')); await p.waitForTimeout(800);
-    console.log(label, '4 routing', JSON.stringify(await info(p)));
+    const r4 = await info(p); console.log(label, '4 routing', JSON.stringify(r4));
+    console.log(label, r4.chips.includes('moja') ? 'OK   MOJA u traci' : 'FAIL MOJA nije u traci');
+    console.log(label, r4.routingBoxes.some(x => x.startsWith('moja') && !x.includes('disabled')) ? 'OK   MOJA u routingu: ' + r4.routingBoxes.find(x => x.startsWith('moja')) : 'FAIL MOJA nije u routingu');
+    if (settings.mode === 'race' && r4.routingBoxes.some(x => x.startsWith('moja') && x.includes('✓'))) {
+      const rr = await p.evaluate(async () => { const st = window.ctw.state; await window.ctw.fn.runRouting(['moja', 'dir_aladin']); return ['moja', 'dir_aladin'].map(id => id + ': ' + (st.routes[id] ? (st.routes[id].ok ? 'OK ' + ((st.routes[id].eta - st.routes[id].startTime) / 3600000).toFixed(1) + ' h' : 'GREŠKA ' + st.routes[id].error) : '–')).join(' | '); });
+      console.log(label, (rr.includes('moja: OK') ? 'OK   ' : 'FAIL ') + 'routing s MOJOM: ' + rr);
+    }
     await p.screenshot({ path: `shots/moja_race_${label}.png` });
     await p.close();
   }

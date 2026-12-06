@@ -1891,9 +1891,25 @@ function obsModelErr(p, f) {
   const dd = m.sp >= 5 && fs >= 5 ? Math.abs(((fdir - m.dir) % 360 + 540) % 360 - 180) : null;
   return { vec: Math.hypot(o[0] - m.u, o[1] - m.v), spd: fs - m.sp, dir: dd, fs, fdir };
 }
+// the measurements used for MOJA and the ranking: the newest reading of each place, up to 3 h before the measurements were
+// collected. GitHub sometimes runs the collection hours late – then the newest set is used as long as it is under 12 h old.
+const OBS_MAX_AGE_H = 12;
+const obsAgeH = () => state.obs ? (Date.now() / 1000 - state.obs.created) / 3600 : Infinity;
+function obsPlaces() {
+  const o = state.obs; if (!o || obsAgeH() > OBS_MAX_AGE_H) return [];
+  return o.places.filter(p => !p.stale && p.wspd != null && o.created - p.t < 3 * 3600);
+}
+// why MOJA cannot be made right now (null = it can)
+function mojaWhyNot() {
+  if (!state.set) return 'nema prognoze – preuzmi je (kartica Prognoza)';
+  if (!state.obs) return 'mjerenja nisu učitana (+ Sada)';
+  if (obsAgeH() > OBS_MAX_AGE_H) return `zadnja mjerenja su stara ${Math.round(obsAgeH())} h (GitHub kasni s prikupljanjem) – MOJA treba mjerenja mlađa od ${OBS_MAX_AGE_H} h`;
+  if (obsPlaces().length < 4) return 'premalo svježih mjerenja (treba bar 4)';
+  return mojaStats() ? null : 'nijedan model ne pokriva dovoljno mjerenja';
+}
 function obsRank() {
   const o = state.obs, s = state.set; if (!o || !s) return [];
-  const pl = o.places.filter(p => !p.stale && p.wspd != null && Date.now() / 1000 - p.t < 3 * 3600);
+  const pl = obsPlaces();
   const res = [];
   for (const id of s.models) {
     if (id === 'moja') continue;   // MOJA is pulled towards these very measurements – not a fair competitor here
@@ -1985,7 +2001,10 @@ function showObs(p) {
 // a fresh MOJA, made from the start from the newest measurements (pressing '+ Sada')
 function freshMoja() {
   state.mojaOff = false; autoMoja();
-  if (state.set && state.set.fields.moja && state.obs) toast(`MOJA izračunata iznova – mjerenja ${fmtTime(state.obs.created * 1000, false)}`, 3500);
+  const why = mojaWhyNot();
+  if (state.set && state.set.fields.moja && state.obs) toast(`MOJA izračunata iznova – mjerenja ${fmtTime(state.obs.created * 1000, false)}${obsAgeH() > 3 ? ` (stara ${Math.round(obsAgeH())} h – GitHub kasni s mjerenjima)` : ''}`, 4500);
+  else if (state.obs && why) toast('MOJA se ne može napraviti: ' + why, 7000);
+  renderChips(); if ($('.tabs [data-tab=routing].on')) renderRoutingTab();
 }
 $('#ovObs').onclick = async () => {
   // MOJA hidden with ✕ while '+ Sada' is on: this press makes a new MOJA (the measurements stay on)
@@ -2009,7 +2028,7 @@ registerModel(MOJA_META);
 function mojaStats() {
   const o = state.obs, s = state.set; if (!o || !s) return null;
   const now = Date.now() / 1000;
-  const pl = o.places.filter(p => !p.stale && p.wspd != null && now - p.t < 3 * 3600);
+  const pl = obsPlaces();
   const ids = s.models.filter(id => !isDerived(id) && s.fields[id] && s.fields[id].vars && s.fields[id].vars.u);
   const st = [];
   for (const id of ids) {
@@ -2097,7 +2116,8 @@ function buildMoja() {
   W = wAt(0); rot = 1;
   for (const p of ms.pl) { const m = measVec(p); if (!m) continue; blend(p.lat, p.lon, p.t * 1000, b); if (b[0] !== b[0]) continue; res.push({ lat: p.lat, lon: p.lon, du: m.u - b[0], dv: m.v - b[1], g: p.wgust != null ? (p.h === 3 ? U3_10 : 1) * p.wgust - (b[2] === b[2] ? b[2] : 0) : null }); }
   for (let ti = 0; ti < T; ti++) {
-    const t = times[ti], lead = (t - Date.now()) / H1, fade = lead <= 0 ? 1 : Math.exp(-lead / 4);
+    // the pull towards the measurements fades from the time they were taken (not from now – they can be hours old)
+    const t = times[ti], lead = (t - Date.now()) / H1, sinceObs = (t - state.obs.created * 1000) / H1, fade = sinceObs <= 0 ? 1 : Math.exp(-sinceObs / 4);
     W = wAt(Math.max(0, lead)); rot = lead <= 0 ? 1 : Math.max(0.5, 1 - lead / 48);
     for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
       const lat = B.s + j * d, lon = B.w + i * d, o = ti * N + j * nx + i;
@@ -2117,7 +2137,8 @@ function buildMoja() {
   const f = { lat0: B.s, lon0: B.w, dlat: d, dlon: d, nx, ny, times, vars: { u, v, gust: g }, validUntil: lastData, model: 'moja', meta: MOJA_META, run: { runInit: Date.now() },
     weights: ms.st.map(r => ({ id: r.id, w: r.w, mae: r.mae, ratio: r.ratio * (pg[r.id] || 1), dirBias: r.dirBias })) };
   fillTimeGaps(f);
-  s.fields.moja = f; if (!s.models.includes('moja')) s.models.push('moja');   // ALADIN stays first; MOJA at the end of the bar
+  if (!s.models.includes('moja')) { s.models.push('moja'); if (state.routeModels && !state.routeModels.includes('moja')) state.routeModels.push('moja'); }   // ALADIN stays first; MOJA at the end of the bar – and ticked for routing
+  s.fields.moja = f;
   renderChips();
   return f;
 }
@@ -2172,7 +2193,7 @@ function renderAnalysisTab() {
   const ms = mojaStats(), mf = s.fields.moja;
   const ids = s.models.filter(id => !isDerived(id) || id === 'moja');
   const now = Date.now() / 1000;
-  const pl = o.places.filter(p => !p.stale && p.wspd != null && now - p.t < 3 * 3600).sort((a, b) => (a.kind === 'buoy' ? 0 : 1) - (b.kind === 'buoy' ? 0 : 1) || b.lat - a.lat);
+  const pl = obsPlaces().sort((a, b) => (a.kind === 'buoy' ? 0 : 1) - (b.kind === 'buoy' ? 0 : 1) || b.lat - a.lat);
   // cell: vector error (kn, colour by size) and below it the speed error and the direction error
   const cell = e => !e ? '<td class="na">–</td>' : `<td class="${e.vec >= 8 ? 'bad' : e.vec >= 4 ? 'mid' : 'ok'}"><b>${e.vec.toFixed(0)}</b><small>${e.spd > 0 ? '+' : ''}${e.spd.toFixed(0)}${e.dir != null ? ' · ' + Math.round(e.dir) + '°' : ''}</small></td>`;
   const sk = k => ((o.skill || {})[k] || []).filter(r => modelById(r.id));
@@ -2186,7 +2207,7 @@ function renderAnalysisTab() {
     ${ms ? `<div class="note">Težine prema tome koliko modeli sada pogađaju mjerenja: ${ms.st.map(r => `<b style="color:${mcol(r.id)}">${modelById(r.id).name}</b> ${(r.w * 100).toFixed(0)} %${Math.abs(r.ratio - 1) >= 0.08 ? ` <small>(snaga ×${r.ratio.toFixed(2)})</small>` : ''}${Math.abs(r.dirBias) >= 5 ? ` <small>(smjer ${r.dirBias > 0 ? '−' : '+'}${Math.abs(Math.round(r.dirBias))}°)</small>` : ''}`).join(' · ')}.</div>
       <div class="note"><b>Kako nastaje:</b> 1) svaki model ispravi se za svoje izmjereno odstupanje – snagu (×) i smjer (°); 2) modeli se miješaju s težinama prema grešci cijelog vjetra (za sljedećih 12 h prema kratkoročnoj točnosti, za 1–2 dana prema točnosti na tom roku, kad se skupi arhiva); 3) ako izmjereni gradijent tlaka bure/juga odstupa od modela, brzine se dodatno podignu/spuste; 4) prvih ~6 h prognoza se povlači prema izmjerenoj strelici vjetra (snaga i smjer) i udarima na svakoj plutači i postaji, utjecaj slabi s udaljenošću (~60 km) i vremenom.</div>
       <button id="btnMoja" class="btn primary block">${mf ? '↻ Ponovno izračunaj MOJU prognozu' : 'Izračunaj MOJU prognozu'}</button>
-      ${mf ? '<div class="note">MOJA je na kraju trake modela (ljubičasta) – za kartu, replay i routing. ALADIN-HR ostaje prvi.</div>' : ''}` : '<div class="note">Za MOJU prognozu treba bar 4 svježa mjerenja koja modeli pokrivaju.</div>'}
+      ${mf ? '<div class="note">MOJA je na kraju trake modela (ljubičasta) – za kartu, replay i routing. ALADIN-HR ostaje prvi.</div>' : ''}` : `<div class="note warn">MOJA se sada ne može napraviti: ${mojaWhyNot() || 'premalo svježih mjerenja'}.</div>`}
     <h3>Sada: izmjereno i greška modela <small>(veliki broj = greška cijelog vjetra u kn; ispod: snaga ± kn · smjer °; plutače preračunate na 10 m)</small></h3>
     <div class="tblwrap"><table class="obst"><tr><th>Mjesto</th><th>Izmj.</th>${ids.map(id => `<th style="color:${mcol(id)}">${modelById(id).name}${id === 'moja' ? '<small>*</small>' : ''}</th>`).join('')}</tr>
     ${pl.map(p => { const x = p.h === 3 ? p.wspd * U3_10 : p.wspd; return `<tr><td>${p.kind === 'buoy' ? '◆ ' : p.kind === 'lighthouse' ? '○ ' : ''}${p.name}</td><td><b>${x.toFixed(0)}</b>${p.wgust != null ? `<small>/${(p.wgust * (p.h === 3 ? U3_10 : 1)).toFixed(0)}</small>` : ''}<small>${p.wdir != null ? ' ' + ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(p.wdir / 45) % 8] : ''}</small></td>${ids.map(id => cell(obsModelErr(p, s.fields[id]))).join('')}</tr>`; }).join('')}</table></div>
@@ -2196,7 +2217,7 @@ function renderAnalysisTab() {
     ${(o.signals || []).map(x => `<div class="os ${x.level}">⚠ <b>${x.title}</b><br><small>${x.text}</small></div>`).join('') || '<div class="note">Nema posebnih signala.</div>'}
     <div class="note">Mjerenja: DHMZ (plutače očitane s grafova, obalne postaje), zadnje ${fmtTime(o.created * 1000, false)}. Zeleno = model pogađa (greška < 4 kn), žuto = 4–8 kn, crveno = 8+ kn (kriva snaga ili krivi smjer). *MOJA je za sadašnji trenutak povučena prema ovim mjerenjima, pa ovdje nije u rangu – njezina vrijednost je u satima koji dolaze.</div>`;
   const bm = el.querySelector('#btnMoja');
-  if (bm) bm.onclick = () => { state.mojaOff = false; bm.disabled = true; bm.textContent = 'Računam…'; setTimeout(() => { const f = buildMoja(); if (f) { selectModel('moja'); toast('MOJA prognoza izračunata – prikazana na karti'); } renderAnalysisTab(); }, 30); };
+  if (bm) bm.onclick = () => { state.mojaOff = false; bm.disabled = true; bm.textContent = 'Računam…'; setTimeout(() => { const f = buildMoja(); if (f) { selectModel('moja'); toast('MOJA prognoza izračunata – prikazana na karti i dostupna u routingu'); } else toast('MOJA se ne može napraviti: ' + (mojaWhyNot() || 'nepoznat razlog'), 7000); renderAnalysisTab(); }, 30); };
 }
 const routeLayer = L.layerGroup().addTo(map);
 let boatMarkers = {};
@@ -2384,7 +2405,7 @@ function windOfRoute() {
 function viewCheck() {
   const st = state, s = st.set, H = 3600000, L = [];
   L.push(`GPS: ${gps.status()}${gps.fix ? ` ±${Math.round(gps.fix.acc)} m` : ''} · primljeno ${gps.count}, odbačeno ${gps.rejected} · trag ${gps.track.length}`);
-  L.push(`Verzija 7.0 · izvor ${s ? s.source || s.quality : '–'} · paket izrađen ${s && s.created ? fmtTime(+s.created) : '–'}`);
+  L.push(`Verzija 7.1 · izvor ${s ? s.source || s.quality : '–'} · paket izrađen ${s && s.created ? fmtTime(+s.created) : '–'}`);
   if (!s || !st.wind) { L.push('Nema prognoze na karti'); return L; }
   const f = st.wind, ft = f.times, step = ft.length > 1 ? (ft[1] - ft[0]) / H : 0;
   L.push(`Karta: ${modelById(st.modelId).name} (${st.modelId}) · sloj ${st.layer} · polje je model iz paketa: ${s.fields[st.modelId] === f ? 'da' : 'NE'}`);
@@ -2655,7 +2676,7 @@ function renderSettingsTab() {
     <button id="introPlay" class="btn block">Pokaži animaciju</button>
     <button id="viewCheck" class="btn block">Provjera prikaza</button>
     <div id="viewCheckOut" class="note" style="white-space:pre-line;user-select:text;-webkit-user-select:text"></div>
-    <div class="note">Verzija 7.0 · Instaliraj: Safari → Dijeli → „Dodaj na početni zaslon" (iPhone/iPad) ili Safari → Datoteka → „Dodaj u Dock" (Mac).</div>
+    <div class="note">Verzija 7.1 · Instaliraj: Safari → Dijeli → „Dodaj na početni zaslon" (iPhone/iPad) ili Safari → Datoteka → „Dodaj u Dock" (Mac).</div>
     <h3>Obriši ClockW modele</h3>
     <div id="cwDelBox">${cwDeleteHtml()}</div>
     <h3>Obriši sve</h3>

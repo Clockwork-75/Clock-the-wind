@@ -8,7 +8,7 @@ on:
   push:
     branches: [main]
 permissions:
-  contents: read
+  contents: write   # the forecast archive (release arhiva-prognoza)
   pages: write
   id-token: write
 concurrency:
@@ -37,6 +37,23 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: .
+      # every package until Wednesday 9.12.2026 evening is kept for comparing with what the boat measured
+      # (a pre-release, so it never becomes "latest" – the Mac DMG link stays as it is)
+      - name: Arhiva prognoza (do srijede 9.12. navečer)
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          [ "$(date -u +%s)" -lt "$(date -u -d 2026-12-09T23:00:00Z +%s)" ] || { echo "arhiviranje završeno"; exit 0; }
+          ls data/models/*.ctw >/dev/null 2>&1 || { echo "nema paketa"; exit 0; }
+          T=$(date -u +%Y-%m-%dT%H%MZ)
+          tar -cf "ctw-prognoze-$T.tar" -C data models $( [ -f data/latest.ctw ] && echo latest.ctw )
+          ls -la "ctw-prognoze-$T.tar"
+          gh release view arhiva-prognoza >/dev/null 2>&1 || gh release create arhiva-prognoza --prerelease --latest=false --target main \
+            --title "Arhiva prognoza 6.–9.12.2026" \
+            --notes "Svi paketi prognoza iz oblaka (ALADIN-HR, ICON-2I, ICON-D2, ICON-EU, ARPEGE, ECMWF, GFS) od 6.12. do srijede 9.12.2026 navečer, za usporedbu s mjerenjima na brodu. Svaka datoteka = jedan paket (vrijeme izrade u UTC u imenu); unutra data/models/*.ctw + index.json s runovima modela. Usporedbu s logom broda napravi Claude iz ovih datoteka."
+          gh release upload arhiva-prognoza "ctw-prognoze-$T.tar" --clobber
+          rm -f "ctw-prognoze-$T.tar"
   deploy:
     needs: build
     runs-on: ubuntu-latest

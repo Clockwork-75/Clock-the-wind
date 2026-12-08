@@ -603,8 +603,9 @@ table.cmp.reality tr.real td { background: rgba(0, 230, 118, .12); }
 .note.good { border-left: 3px solid #00e676; }
 
 /* 7.2: adding marks – bar on the map; station badges, route lines and lightning let the tap through to the map */
-#editBar { position: fixed; z-index: 2050; left: 12px; right: 12px; top: calc(env(safe-area-inset-top, 0px) + 58px); display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 8px 8px 14px; border-radius: 14px; border: 1.5px solid rgba(255,138,29,.7); box-shadow: 0 8px 28px rgba(0,0,0,.5); font-size: 14px; line-height: 1.25; }
+#editBar { position: fixed; z-index: 2050; left: 12px; right: 12px; top: calc(var(--sat, 0px) + 58px); display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 8px 8px 14px; border-radius: 14px; border: 1.5px solid rgba(255,138,29,.7); box-shadow: 0 8px 28px rgba(0,0,0,.5); font-size: 14px; line-height: 1.25; }
 @media (min-width: 701px) { #editBar { left: 50%; right: auto; transform: translateX(-50%); white-space: nowrap; } }
 #editBar.hidden { display: none; }
 #editBar .btn { margin: 0; min-height: 34px; padding: 4px 14px; }
 body.editing .leaflet-routes-pane, body.editing .leaflet-routes-pane *, body.editing .leaflet-live-pane, body.editing .leaflet-live-pane *, body.editing .leaflet-tooltip-pane, body.editing .leaflet-tooltip-pane * { pointer-events: none !important; }
+@media (max-width: 700px) { body.editing #toast { top: calc(124px + var(--sat)); } }

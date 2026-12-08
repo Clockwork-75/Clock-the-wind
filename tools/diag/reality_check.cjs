@@ -25,7 +25,8 @@ let bad = 0; const ok = (c, m) => { console.log((c ? 'OK   ' : 'FAIL ') + m); if
   await p.fill('#rwDir', String(Math.round(truth.wd + 4))); await p.fill('#rwSpd', (truth.ws * 1.05).toFixed(1));
   await p.selectOption('#nextMark', '1');
   await p.click('#btnGps');
-  await p.waitForFunction(() => Object.values(window.ctw.state.routes).some(r => r && r.live), null, { timeout: 240000 });
+  await p.waitForFunction(() => window.ctw.gpsFn.busy(), null, { timeout: 60000 }).catch(() => {});
+  await p.waitForFunction(() => !window.ctw.gpsFn.busy() && Object.values(window.ctw.state.routes).some(r => r && r.live && r.ok), null, { timeout: 300000 });
   await p.waitForTimeout(1500);
   const c1 = await p.evaluate(() => window.ctw.realFn.realityChecks());
   ok(c1.length === 1 && c1[0].ws > 0 && c1[0].idx === 1, `provjera zapisana s vjetrom: ${JSON.stringify(c1[0])}`);

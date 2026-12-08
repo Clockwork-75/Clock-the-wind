@@ -3085,7 +3085,8 @@ function realityHtml(compact = false) {
 let realLogging = false;
 async function logWindOnly() {
   const w = typedWind(); if (!w) return toast('Upiši smjer (°) i brzinu (kn) vjetra s instrumenata', 4000);
-  if (realLogging || gpsRouting) return; realLogging = true;
+  if (gpsRouting) return toast('Routing još traje – zapiši vjetar kad završi', 4000);
+  if (realLogging) return; realLogging = true;
   const oneShot = !gps.on;
   try {
     if (!gps.routable()) toast('Tražim točnu GPS poziciju…', 4000);
@@ -3189,7 +3190,7 @@ addEventListener('online', netStatus); addEventListener('offline', netStatus); n
   watch(); setInterval(watch, 20 * 60000);
   setInterval(() => { if (!state.set) return; if (pruneClockW(state.set)) { saveForecast(state.set); useSet(state.set); } setTime(state.time); }, 60000); // keep countdown fresh · expired ClockW go
 })();
-window.ctw = { state, settings, course, map, gps, rulerFn: { rulerToggle, rulerClick, rhumb, ruler }, gpsFn: { gpsVsRoute, gpsPerf, routeFromGps, gpsToggle, gpsRender }, realFn: { addRealityCheck, realityScores, realId, clearReality, modelPathHours, realityChecks },
+window.ctw = { state, settings, course, map, gps, rulerFn: { rulerToggle, rulerClick, rhumb, ruler }, gpsFn: { busy: () => gpsRouting, gpsVsRoute, gpsPerf, routeFromGps, gpsToggle, gpsRender }, realFn: { addRealityCheck, realityScores, realId, clearReality, modelPathHours, realityChecks },
   fn: { viewCheck, courseKey, savedMap, showSavedRoutes, saveRoutes, clearCourse, clearRoutes, busy: () => dlBusy || longBusy, uncovered: () => uncoveredShare(), setExtent, dlArea, replayPlay, replayPause, showBoatInfo, setRouteView, deviation, manoeuvres, okRoutes, runRouting, loadCloud, drawCourse, setTime, openSheet, closeSheet, selectModel, renderDataTab, startAreaPick, exportPackage, importPackage, routeAt, longCovered: () => longCovered(state.set), fcDays, doDownload, useSet, dbg: () => { const s = state.set; return { dl: dlBusy, long: longBusy, pend: !!pendingLong, fill: !!fillTimer, unc: +(uncoveredShare() * 100).toFixed(1), t: new Date(state.time).toISOString().slice(5, 16), mode: settings.mode, area: areaSel(), src: settings.source, z: map.getZoom(), lt: s && s.longTried ? Math.round((Date.now() - s.longTried) / 1000) : null, models: s ? s.models.map(id => id.replace('dir_', '') + ':' + (s.fields[id].times ? new Date(ownEnd(s.fields[id])).toISOString().slice(5, 13) : '?')).join(' ') : '', txt: (($('#dlText') || {}).textContent || '').slice(0, 60), toast: (($('#toast') || {}).textContent || '').slice(0, 50) }; },
     buildMoja: () => { const a = performance.now(); const f = buildMoja(); return { ms: Math.round(performance.now() - a), ok: !!f }; },
     replayFreeze: () => { rp.on = false; cancelAnimationFrame(rp.raf); clearTimeout(rp.bg); },   // test only: stop without redrawing

@@ -738,11 +738,12 @@ function setEditing(on) {
   let bar = $('#editBar');
   if (on && !bar) {
     bar = document.body.appendChild(Object.assign(document.createElement('div'), { id: 'editBar', className: 'glass' }));
-    bar.innerHTML = '<span>✏️ <b>Dodavanje oznaka</b> – dodirni kartu</span><button class="btn primary" id="editDone">Gotovo</button>';
+    bar.innerHTML = '<span>✏️ <b>Dodaj oznake:</b> dodirni kartu</span><button class="btn primary" id="editDone">Gotovo</button>';
     bar.querySelector('#editDone').onclick = e => { e.stopPropagation(); setEditing(false); if (settings.mode === 'race') openSheet('course'); };
     L.DomEvent.disableClickPropagation(bar);
   }
   if (bar) bar.classList.toggle('hidden', !on);
+  if (on && !was) map.closePopup();
   if (on && !was && isPhone()) { $('#sheet').classList.add('hidden'); document.body.classList.remove('lb-open'); }
 }
 

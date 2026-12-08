@@ -53,6 +53,8 @@ let bad = 0; const ok = (c, m) => { console.log((c ? 'OK   ' : 'FAIL ') + m); if
   // compare tab: ◉ banner and column; map: green glow
   await p.evaluate(() => window.ctw.fn.openSheet('compare')); await p.waitForTimeout(600);
   const cmp = await p.evaluate(() => ({ banner: !!document.querySelector('#tab-compare .ideal.real'), col: [...document.querySelectorAll('#tab-compare table.cmp th')].map(x => x.textContent).includes('Stvarnost'), txt: (document.querySelector('#tab-compare .ideal.real') || {}).textContent || '' }));
+  console.log('ROUTES', JSON.stringify(await p.evaluate(() => Object.entries(window.ctw.state.routes).map(([k, r]) => [k, r && r.model, r && r.ok, r && r.live, r && r.error]))), 'routeView', await p.evaluate(() => window.ctw.settings.routeView + ' sel=' + window.ctw.state.selected));
+  console.log('CMP', await p.evaluate(() => document.querySelector('#tab-compare').innerHTML.slice(0, 900)));
   ok(cmp.banner && cmp.col, `Usporedba: ◉ i stupac Stvarnost – ${cmp.txt.trim().slice(0, 120)}`);
   const glow = await p.evaluate(() => { let n = 0; window.ctw.fn.routeLayer().eachLayer(l => { if (l.options && l.options.color === '#00e676') n++; }); return n; });
   ok(glow === 1, `karta: zeleni sjaj na ruti najbližoj stvarnosti (${glow})`);
@@ -64,10 +66,12 @@ let bad = 0; const ok = (c, m) => { console.log((c ? 'OK   ' : 'FAIL ') + m); if
   await p.evaluate(() => window.ctw.fn.openSheet('routing')); await p.waitForTimeout(400);
   await p.fill('#rwDir', '200'); await p.fill('#rwSpd', '11'); await p.click('#btnLogWind');
   await p.waitForFunction(() => window.ctw.realFn.realityChecks().length === 4, null, { timeout: 40000 }).catch(() => {});
+  console.log('LOGWIND', JSON.stringify(await p.evaluate(() => ({ n: window.ctw.realFn.realityChecks().length, gps: window.ctw.gps.on, toast: (document.querySelector('#toast') || {}).textContent, dir: (document.querySelector('#rwDir') || {}).value }))));
   ok(await p.evaluate(() => window.ctw.realFn.realityChecks().length === 4 && !window.ctw.gps.on), '„Zapiši samo vjetar“: provjera dodana, GPS opet ugašen');
   // stored: after a reload the checks are still there
   await p.reload(); await p.waitForFunction(() => window.ctw && window.ctw.state.set, null, { timeout: 180000 }); await p.waitForTimeout(1500);
   await p.evaluate(() => window.ctw.fn.openSheet('routing')); await p.waitForTimeout(800);
+  console.log('RELOAD', JSON.stringify(await p.evaluate(() => ({ n: window.ctw.realFn.realityChecks().length, key: window.ctw.state.reality.key, course: window.ctw.course.marks.length }))));
   ok(await p.evaluate(() => window.ctw.realFn.realityChecks().length === 4), 'provjere ostaju nakon ponovnog otvaranja');
   await b.close();
   console.log(bad ? `\n${bad} GREŠAKA` : '\nSVE OK'); process.exit(bad ? 1 : 0);

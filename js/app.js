@@ -679,6 +679,7 @@ function courseBBox() {
 function setMode(m) {
   if (settings.mode === m) { updateModePill(); return; }
   settings.mode = m; saveSettings();
+  if (m !== 'race' && state.editing) setEditing(false);
   drawCourse();
   if (m === 'race') { routeLayer.addTo(map); updateBoats(); setTimeout(() => maybeFillWindow(300), 500); } else { replayPause(); if (boatPopup) map.closePopup(boatPopup); routeLayer.remove(); }
   renderReplayBar();
@@ -699,6 +700,7 @@ function updateModePill() {
 }
 function openSheet(tab) {
   cancelAreaPick();   // never leave a half-done "Odaberi na karti" waiting for the second corner
+  if (tab !== 'course' && state.editing) setEditing(false);   // adding marks belongs to the course tab
   if (['course', 'routing', 'compare'].includes(tab) && settings.mode !== 'race') setMode('race');
   $('#sheet').classList.remove('hidden');
   $$('.tabs [data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
@@ -706,7 +708,8 @@ function openSheet(tab) {
   ({ course: renderCourseTab, routing: renderRoutingTab, compare: renderCompareTab, analysis: renderAnalysisTab, data: renderDataTab, settings: renderSettingsTab })[tab]();
 }
 $$('.tabs [data-tab]').forEach(b => b.onclick = () => openSheet(b.dataset.tab));
-const closeSheet = () => { $('#sheet').classList.add('hidden'); setEditing(false); };
+// 7.2: closing the panel no longer ends "add marks" – the floating bar on the map stays until "Gotovo"
+const closeSheet = () => { $('#sheet').classList.add('hidden'); };
 $('#sheetClose').onclick = closeSheet;
 // phone: a tap on the grab bar, or a swipe down on it or on the tab row, closes the panel
 (() => {
@@ -728,8 +731,19 @@ function cancelAreaPick() {
 }
 function setEditing(on) {
   if (on) cancelAreaPick();   // a half-done "Odaberi na karti" must never swallow the taps meant for new marks
+  const was = !!state.editing;
   state.editing = on; document.body.classList.toggle('editing', on);
   const b = $('#btnEdit'); if (b) b.textContent = on ? 'Gotovo s dodavanjem' : '＋ Dodaj oznaku tapom na kartu';
+  // 7.2: a bar on the map shows that taps add marks, until "Gotovo" – on a phone the panel goes down so the whole map is free
+  let bar = $('#editBar');
+  if (on && !bar) {
+    bar = document.body.appendChild(Object.assign(document.createElement('div'), { id: 'editBar', className: 'glass' }));
+    bar.innerHTML = '<span>✏️ <b>Dodavanje oznaka</b> – dodirni kartu</span><button class="btn primary" id="editDone">Gotovo</button>';
+    bar.querySelector('#editDone').onclick = e => { e.stopPropagation(); setEditing(false); if (settings.mode === 'race') openSheet('course'); };
+    L.DomEvent.disableClickPropagation(bar);
+  }
+  if (bar) bar.classList.toggle('hidden', !on);
+  if (on && !was && isPhone()) { $('#sheet').classList.add('hidden'); document.body.classList.remove('lb-open'); }
 }
 
 function renderCourseTab() {

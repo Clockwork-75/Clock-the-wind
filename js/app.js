@@ -1736,7 +1736,12 @@ function renderRoutingTab() {
       <button id="btnGps" class="btn primary" ${s && !gpsRouting ? '' : 'disabled'}>📍 Odavde, sada<small>moja pozicija → cilj</small></button>
     </div>
     ${course.marks.length > 2 ? `<div class="row"><label>Sljedeća oznaka (za „odavde“)</label><select id="nextMark"><option value="">automatski</option>${course.marks.slice(1).map((m, i) => `<option value="${i + 1}" ${i + 1 === liveNext ? 'selected' : ''}>${escH(m.name)}</option>`).join('')}</select></div>` : ''}
-    <div class="note">„Odavde, sada“ uzima točnu GPS poziciju i sadašnje vrijeme i računa rutu preko preostalih oznaka do cilja. ${gps.on ? '' : 'GPS se upali samo da uhvati poziciju i odmah se sam ugasi (štedi bateriju).'}</div>` : ''}
+    <div class="row"><label>Vjetar sada s instrumenata <small>(neobavezno – za ◉ najbližu stvarnosti)</small></label><span class="rw"><input type="number" id="rwDir" inputmode="numeric" min="0" max="360" placeholder="smjer °"><input type="number" id="rwSpd" inputmode="decimal" min="0" max="80" step="0.1" placeholder="kn"></span></div>
+    <div class="note">„Odavde, sada“ uzima točnu GPS poziciju i sadašnje vrijeme i računa rutu preko preostalih oznaka do cilja – i zapiše provjeru stvarnosti (s vjetrom, ako ga upišeš: TWD i TWS, prosjek zadnjih ~10 min). ${gps.on ? '' : 'GPS se upali samo da uhvati poziciju i odmah se sam ugasi (štedi bateriju).'}</div>` : ''}
+    ${here || realityChecks().length ? `<h3>◉ Najbliže stvarnosti <small>· ★ = najbrža (najviše vjetra)</small></h3>
+    ${realityHtml()}
+    ${here ? '<button id="btnLogWind" class="btn block">✓ Zapiši samo vjetar (bez nove rute)</button>' : ''}
+    ${realityChecks().length ? '<button id="btnClearReal" class="btn block danger">🗑 Obriši provjere ove regate</button>' : ''}` : ''}
     <h3>Brod</h3>
     ${boatPickerHtml()}
     <div class="row"><label>Učinkovitost (% polara)</label><input type="number" id="eff" min="60" max="110" value="${settings.efficiency}"></div>
@@ -1775,6 +1780,8 @@ function renderRoutingTab() {
   const cr1 = el.querySelector('#btnClearRoutes'); if (cr1) armDelete(cr1, 'Rute su obrisane (staza je ostala)', async () => { await clearRoutes(); renderRoutingTab(); });
   const nm = el.querySelector('#nextMark'); if (nm) nm.onchange = e => { state.liveNext = +e.target.value || 0; e.target.classList.remove('ask'); };
   const bg = el.querySelector('#btnGps'); if (bg) bg.onclick = () => routeFromGps(nm && +nm.value ? +nm.value : null);
+  const lw = el.querySelector('#btnLogWind'); if (lw) lw.onclick = logWindOnly;
+  const cr = el.querySelector('#btnClearReal'); if (cr) armDelete(cr, 'Provjere stvarnosti su obrisane', async () => { await clearReality(); drawRoutes(); renderRoutingTab(); });
   const pb = el.querySelector('#btnPlanBack'); if (pb) pb.onclick = () => {
     const p = state.planRoutes; state.planRoutes = null; state.routes = p.routes; state.selected = p.selected; state.routesSaved = p.saved;
     drawRoutes(); renderRoutingTab(); toast('Vraćene su rute izračunate od starta');
@@ -2273,17 +2280,17 @@ function nearestOnRoute(r, latlng) {
 }
 function routePointHtml(id, t) {
   const r = state.routes[id], p = routeAt(r, t), m = modelById(id), rel = (t - r.startTime) / 3600000;
-  return `<div class="rt"><b><span class="dot" style="background:${mcol(id)}"></span>${id === idealId() ? '★ ' : ''}${m.name} · ${fmtTime(t, false)}</b> <small>${fmtDur(rel)} od starta</small><br>
+  return `<div class="rt"><b><span class="dot" style="background:${mcol(id)}"></span>${id === idealId() ? '★ ' : ''}${id === realId() ? '◉ ' : ''}${m.name} · ${fmtTime(t, false)}</b> <small>${fmtDur(rel)} od starta</small><br>
     Vjetar <b>${Math.round(p.twd)}° ${p.tws.toFixed(1)} kn</b> · Kurs <b>${Math.round(p.hdg)}°</b> · <b>${p.bsp.toFixed(1)} kn</b><br>
     TWA <b>${Math.round(Math.abs(p.twa))}° ${tackTag(p.twa)}</b> · ${p.sail} · <span class="muted">dodir = svi brodići na ovaj trenutak</span></div>`;
 }
 function drawRoutes() {
   routeLayer.clearLayers(); boatMarkers = {};
-  const ideal = idealId();
+  const ideal = idealId(), real = realId();
   let entries = Object.entries(state.routes).filter(([, r]) => r && r.ok);
   if (settings.routeView === 'one' && state.selected) entries = entries.filter(([id]) => id === state.selected);
   // ideal and selected last so they are on top
-  const rank = id => (id === state.selected ? 2 : 0) + (id === ideal ? 1 : 0);
+  const rank = id => (id === state.selected ? 3 : 0) + (id === ideal ? 1 : 0) + (id === real ? 1 : 0);
   entries.sort(([a], [b]) => rank(a) - rank(b));
   for (const [id, r] of entries) {
     const col = mcol(id), sel = id === state.selected, best = id === ideal;
@@ -2292,6 +2299,7 @@ function drawRoutes() {
     // v2.3.11: every route 25 % thinner than 2.3.8 (3 px → 2.25 px); the fastest (★) only ~10 % thicker than the others
     const RW = 0.75;
     const w = best ? 2.5 : 3 * RW;
+    if (id === real) L.polyline(ll, { pane: 'routes', color: '#00e676', weight: w + (best ? 13 : 8), opacity: 0.42, interactive: false }).addTo(routeLayer);   // green glow = closest to reality
     if (best) L.polyline(ll, { pane: 'routes', color: '#ffd400', weight: w + 7, opacity: 0.38, interactive: false }).addTo(routeLayer);   // golden glow = fastest
     // dark casing keeps every model colour readable over any wind colour
     L.polyline(ll, { pane: 'routes', color: col === '#111111' ? '#fff' : '#000', weight: w + 3.5 * RW, opacity: sel ? 0.85 : 0.7, interactive: false }).addTo(routeLayer);
@@ -2361,7 +2369,7 @@ let boatPopup = null;
 function showBoatInfo(id, refresh = false) {
   const r = state.routes[id]; if (!r || !r.ok) return;
   const p = routeAt(r, state.time), m = modelById(id), done = state.time >= r.eta;
-  const html = `<div class="bi"><div class="bih"><span class="dot" style="background:${mcol(m.id)}"></span><b>${m.name}</b>${id === idealId() ? ' ★' : ''}<span class="bit">${fmtTime(state.time, false)}</span></div>
+  const html = `<div class="bi"><div class="bih"><span class="dot" style="background:${mcol(m.id)}"></span><b>${m.name}</b>${id === idealId() ? ' ★' : ''}${id === realId() ? ' ◉' : ''}<span class="bit">${fmtTime(state.time, false)}</span></div>
     ${done ? `<div>🏁 U cilju ${fmtTime(r.eta, false)}</div>` : `<div class="big"><span>Vjetar <b>${Math.round(p.twd)}° · ${p.tws.toFixed(1)} kn</b></span><span>Kurs <b>${Math.round(p.hdg)}°</b></span>
     <span>Brzina <b>${p.bsp.toFixed(1)} kn</b></span><span>TWA <b>${Math.round(Math.abs(p.twa))}° ${tackTag(p.twa)}</b></span></div><div class="bis"><span class="dot" style="background:${p.sailColor}"></span>${p.sail}</div>`}</div>`;
   if (refresh) { boatPopup.setLatLng([p.lat, p.lon]).setContent(html); return; }
@@ -2405,7 +2413,7 @@ function windOfRoute() {
 function viewCheck() {
   const st = state, s = st.set, H = 3600000, L = [];
   L.push(`GPS: ${gps.status()}${gps.fix ? ` ±${Math.round(gps.fix.acc)} m` : ''} · primljeno ${gps.count}, odbačeno ${gps.rejected} · trag ${gps.track.length}`);
-  L.push(`Verzija 7.1 · izvor ${s ? s.source || s.quality : '–'} · paket izrađen ${s && s.created ? fmtTime(+s.created) : '–'}`);
+  L.push(`Verzija 7.2 · izvor ${s ? s.source || s.quality : '–'} · paket izrađen ${s && s.created ? fmtTime(+s.created) : '–'}`);
   if (!s || !st.wind) { L.push('Nema prognoze na karti'); return L; }
   const f = st.wind, ft = f.times, step = ft.length > 1 ? (ft[1] - ft[0]) / H : 0;
   L.push(`Karta: ${modelById(st.modelId).name} (${st.modelId}) · sloj ${st.layer} · polje je model iz paketa: ${s.fields[st.modelId] === f ? 'da' : 'NE'}`);
@@ -2523,20 +2531,22 @@ function renderCompareTab() {
   const rs = Object.values(state.routes);
   if (!rs.length) { el.innerHTML = '<div class="note">Još nema izračunatih ruta. Otvori karticu Routing.</div>'; return; }
   const ok = okRoutes();
-  const ideal = ok[0], bestEta = ideal ? ideal.eta : 0;
+  const ideal = ok[0], bestEta = ideal ? ideal.eta : 0, rid = realId(), sc = realityScores(), scOf = id => sc.find(x => x.id === id);
   const spread = ok.length > 1 ? (ok[ok.length - 1].eta - ok[0].eta) / 3600000 : 0;
   el.innerHTML = `
     ${ideal ? `<div class="ideal"><span class="dot" style="background:${mcol(ideal.model)}"></span><div><b>★ Idealna ruta: ${modelById(ideal.model).name}</b><br><small>najbrža od svih modela · ${fmtDur(ideal.stats.hours)} · cilj ${fmtTime(ideal.eta, false)}</small></div></div>` : ''}
+    ${rid && state.routes[rid] && state.routes[rid].ok ? `<div class="ideal real"><span class="dot" style="background:${mcol(rid)}"></span><div><b>◉ Najbliža stvarnosti: ${modelById(rid).name}</b><br><small>${rid === (ideal && ideal.model) ? 'ujedno i najbrža' : `cilj ${fmtTime(state.routes[rid].eta, false)} · +${fmtDur((state.routes[rid].eta - bestEta) / 3600000)} za idealnom`} · ${realityChecks().length} provjera</small></div></div>` : ''}
     ${ok.length > 1 ? `<div class="seg"><button data-rv="all" class="${settings.routeView !== 'one' ? 'on' : ''}">Sve rute</button><button data-rv="one" class="${settings.routeView === 'one' ? 'on' : ''}">Samo odabrana</button></div>` : ''}
-    <table class="cmp"><tr><th>Model</th><th>Cilj</th><th>Zaostatak</th><th>Odstup.</th><th>nm</th><th>Ø kn</th><th>T/G</th></tr>
+    <table class="cmp"><tr><th>Model</th><th>Cilj</th><th>Zaostatak</th>${sc.length ? '<th>Stvarnost</th>' : ''}<th>Odstup.</th><th>nm</th><th>Ø kn</th><th>T/G</th></tr>
     ${ok.map(r => { const m = modelById(r.model), s = r.stats, d = deviation(r, ideal); return `<tr data-id="${r.model}" class="${r.model === state.selected ? 'sel' : ''}">
-      <td><span class="dot" style="background:${mcol(m.id)}"></span>${r === ideal ? '★ ' : ''}${m.name}${r.overPolar ? ' <span title="Vjetar iznad granice polara" style="color:var(--warn,#f2a03d)">⚠</span>' : ''}</td><td class="${r === ideal ? 'best' : ''}">${fmtTime(r.eta, false)}</td>
+      <td><span class="dot" style="background:${mcol(m.id)}"></span>${r === ideal ? '★ ' : ''}${r.model === rid ? '◉ ' : ''}${m.name}${r.overPolar ? ' <span title="Vjetar iznad granice polara" style="color:var(--warn,#f2a03d)">⚠</span>' : ''}</td><td class="${r === ideal ? 'best' : ''}">${fmtTime(r.eta, false)}</td>
       <td>${r === ideal ? '<b>idealna</b>' : '+' + fmtDur((r.eta - bestEta) / 3600000)}</td>
+      ${sc.length ? (x => `<td>${x ? `${x.wind ? '±' + x.wind.vec.toFixed(1) + ' kn' : '±' + x.speed.pct.toFixed(0) + ' %'}<br><small>${trendTxt(x.trend)}</small>` : '–'}</td>`)(scOf(r.model)) : ''}
       <td>${r === ideal ? '–' : `do ${d.max.toFixed(1)} nm<br><small style="color:var(--muted)">Ø ${d.mean.toFixed(1)}</small>`}</td>
       <td>${s.dist.toFixed(1)}</td><td>${s.avgSog.toFixed(1)}</td><td>${s.tacks}/${s.gybes}</td></tr>`; }).join('')}
-    ${rs.filter(r => !r.ok).map(r => `<tr><td><span class="dot" style="background:${mcol(r.model)}"></span>${modelById(r.model).name}</td><td colspan="6" style="text-align:left;color:var(--bad);white-space:normal">${r.error}</td></tr>`).join('')}
+    ${rs.filter(r => !r.ok).map(r => `<tr><td><span class="dot" style="background:${mcol(r.model)}"></span>${modelById(r.model).name}</td><td colspan="${sc.length ? 7 : 6}" style="text-align:left;color:var(--bad);white-space:normal">${r.error}</td></tr>`).join('')}
     </table>
-    <p class="note">Dodirni red za odabir rute. ${ok.some(r => r.overPolar) ? '<b>⚠</b> = na ruti je vjetar jači od granice polara broda. ' : ''}<b>Odstupanje</b> = koliko daleko ruta ide od idealne (najveće / prosječno). <b>T/G</b> = broj okreta kroz vjetar / kroz krmu. ▶ na karti pokreće utrku brodića.</p>
+    <p class="note">Dodirni red za odabir rute. ${ok.some(r => r.overPolar) ? '<b>⚠</b> = na ruti je vjetar jači od granice polara broda. ' : ''}<b>Odstupanje</b> = koliko daleko ruta ide od idealne (najveće / prosječno). <b>T/G</b> = broj okreta kroz vjetar / kroz krmu. ${sc.length ? '<b>◉ Stvarnost</b> = greška modela prema vašim provjerama (vjetar s instrumenata ili brzina između provjera) i trend. ' : ''}▶ na karti pokreće utrku brodića.</p>
     ${ok.length > 1 ? `<p class="note">Raspon dolaska između modela: <b>${fmtDur(spread)}</b>. ${spread > 2 ? 'Modeli se znatno razilaze – prati razvoj i plan B.' : 'Modeli se dobro slažu.'}</p>` : ''}
     <div class="row"><label>Prikaži izokrone odabrane rute</label><input type="checkbox" id="isoT" ${state.showIso !== false ? 'checked' : ''}></div>
     <div id="routeDetail"></div>
@@ -2676,7 +2686,7 @@ function renderSettingsTab() {
     <button id="introPlay" class="btn block">Pokaži animaciju</button>
     <button id="viewCheck" class="btn block">Provjera prikaza</button>
     <div id="viewCheckOut" class="note" style="white-space:pre-line;user-select:text;-webkit-user-select:text"></div>
-    <div class="note">Verzija 7.1 · Instaliraj: Safari → Dijeli → „Dodaj na početni zaslon" (iPhone/iPad) ili Safari → Datoteka → „Dodaj u Dock" (Mac).</div>
+    <div class="note">Verzija 7.2 · Instaliraj: Safari → Dijeli → „Dodaj na početni zaslon" (iPhone/iPad) ili Safari → Datoteka → „Dodaj u Dock" (Mac).</div>
     <h3>Obriši ClockW modele</h3>
     <div id="cwDelBox">${cwDeleteHtml()}</div>
     <h3>Obriši sve</h3>
@@ -2918,7 +2928,8 @@ function legGuess(f) {
   return d.length === 1 || d[1].nm - d[0].nm > Math.max(1, d[0].nm) ? d[0].i : null;
 }
 const routingTabRefresh = () => { const b = $('#btnGps'); if (b) b.disabled = gpsRouting || !state.set; };
-async function routeFromGps(idx = null) {
+async function routeFromGps(idx = null, wind = undefined) {
+  if (wind === undefined) wind = typedWind();
   if (gpsRouting) return;
   if (!state.set) return toast('Prvo preuzmi prognozu (kartica Prognoza)', 4000);
   if (course.marks.length < 2) return toast('Staza nema start i cilj', 4000);
@@ -2948,8 +2959,146 @@ async function routeFromGps(idx = null) {
     if (!ids.length) return toast('Prognoza ne pokriva sadašnje vrijeme – preuzmi novu (kartica Prognoza)', 6000);
     if (state.landAt && state.landAt(f.lat, f.lon)) toast('Pozicija je po karti na kopnu (vez/marina?) – ruta kreće s najbližeg mora', 5000);
     const from = { name: 'Moja pozicija', lat: +f.lat.toFixed(6), lon: +f.lon.toFixed(6) };
+    // a reality check: where and when the boat really was (and the instruments' wind, if typed in)
+    await addRealityCheck({ t: f.t, lat: from.lat, lon: from.lon, idx, ...(wind ? { wd: wind.wd, ws: wind.ws } : {}) });
+    if (wind) ['#rwDir', '#rwSpd'].forEach(x => { const e = $(x); if (e) e.value = ''; });
     await runRouting(ids, { marks: [from, ...course.marks.slice(idx)], startTime: now, from: idx });
+    const rid = realId(), ideal = idealId();
+    if (rid && ideal) setTimeout(() => toast(rid === ideal ? `◉ = ★ ${modelById(rid).name}: najbliži stvarnosti i najbrži` : `★ idealna: ${modelById(ideal).name} · ◉ najbliža stvarnosti: ${modelById(rid).name}`, 6000), 1200);
   } finally { done(); gpsRouting = false; gpsRender(); routingTabRefresh(); }
+}
+// ---------------- reality checks (v7.2) ----------------
+// During a race every "Odavde, sada" (and "Zapiši vjetar") leaves a check: where the boat was, when, which mark was next and –
+// if typed in – the true wind from the boat's instruments. Each model is scored against them:
+//   · wind check: the model's wind at that place and time against the instruments (vector error, kn, and direction, °)
+//   · speed check: between two checks, the time the model's wind (with the polar and the efficiency) says the boat needed
+//     against the time it really took (tacking/gybing via the beat/run VMG; via the marks rounded in between)
+// Newer checks weigh more (half weight after ~3 h). ◉ = the model closest to reality; ★ stays the fastest (most wind).
+state.reality = { key: null, checks: [] };
+const realityKey = () => 'reality:' + courseKey(course);
+async function loadReality() {
+  const key = realityKey(); if (state.reality.key === key) return;
+  const c = await kv.get(key).catch(() => null);
+  state.reality = { key, checks: Array.isArray(c) ? c : [] }; realMemo = null;
+  if (state.reality.checks.length) { drawRoutes(); if ($('.tabs [data-tab=routing].on')) renderRoutingTab(); if ($('.tabs [data-tab=compare].on')) renderCompareTab(); }
+}
+function realityChecks() { if (state.reality.key !== realityKey()) { loadReality(); return []; } return state.reality.checks; }
+async function addRealityCheck(ch) {
+  await loadReality();
+  state.reality.checks.push(ch); state.reality.checks.sort((a, b) => a.t - b.t); realMemo = null;
+  await kv.set(state.reality.key, state.reality.checks).catch(() => {});
+}
+async function clearReality() { state.reality = { key: realityKey(), checks: [] }; realMemo = null; await kv.del(realityKey()).catch(() => {}); }
+// the boat's true wind typed in the routing tab (both fields, else none)
+function typedWind() {
+  const d = $('#rwDir'), sp = $('#rwSpd'); if (!d || !sp || d.value === '' || sp.value === '') return null;
+  const wd = ((+d.value % 360) + 360) % 360, ws = +sp.value;
+  return ws >= 0 && ws < 80 && d.value !== '' ? { wd, ws } : null;
+}
+// the model's time for a path (list of points) from tA to tB, in hours: wind sampled along the way, VMG where it must tack / gybe
+function modelPathHours(f, pts, tA, tB) {
+  const eff = (settings.efficiency || 100) / 100, q = [];
+  const segs = []; let tot = 0;
+  for (let i = 1; i < pts.length; i++) { const d = distNm(pts[i - 1].lat, pts[i - 1].lon, pts[i].lat, pts[i].lon); segs.push(d); tot += d; }
+  if (tot < 1) return null;
+  let h = 0, done = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i], brg = bearing(a.lat, a.lon, b.lat, b.lon), n = Math.max(1, Math.ceil(segs[i - 1] / 2));
+    for (let k = 0; k < n; k++) {
+      const fr = (k + 0.5) / n, lat = a.lat + (b.lat - a.lat) * fr, lon = a.lon + (b.lon - a.lon) * fr;
+      const t = tA + (tB - tA) * ((done + segs[i - 1] * fr) / tot);
+      sample(f, ['u', 'v'], lat, lon, t, q); if (q[0] !== q[0]) return null;
+      const [tws, twd] = speedDirFromUV(q[0], q[1]), twa = Math.abs(angDiff(brg, twd)), o = state.polar.optimal(tws);
+      let v;
+      if (twa < o.beat) v = o.beatVMG / Math.max(0.2, Math.cos(twa * Math.PI / 180));
+      else if (twa > o.gybe) v = o.runVMG / Math.max(0.2, Math.cos((180 - twa) * Math.PI / 180));
+      else v = state.polar.speed(twa, tws);
+      v *= eff; if (!(v > 0.3)) return null;
+      h += segs[i - 1] / n / v;
+    }
+    done += segs[i - 1];
+  }
+  return h;
+}
+let realMemo = null;
+// per model: { id, n, score (lower = closer), wind: {vec, dir, n}, speed: {pct, n}, last, prev, trend }
+function realityScores() {
+  const s = state.set, ch = realityChecks(); if (!s || !ch.length) return [];
+  const sig = ch.length + ':' + (ch[ch.length - 1].t) + ':' + s.models.join(',') + ':' + (s.fields.moja ? s.fields.moja.run.runInit : 0) + ':' + settings.efficiency + ':' + (state.boat && state.boat.id);
+  if (realMemo && realMemo.sig === sig && realMemo.set === s) return realMemo.out;
+  const now = Date.now(), W = t => Math.pow(0.5, Math.max(0, now - t) / (3 * 3600000)), q = [], out = [];
+  for (const id of s.models) {
+    const f = s.fields[id]; if (!f) continue;
+    const ev = [];   // { t, e (normalised error), kind }
+    let wv = 0, wd = 0, wn = 0, wdn = 0, sp = 0, sn = 0;
+    ch.forEach((c, i) => {
+      if (c.ws != null) {
+        sample(f, ['u', 'v'], c.lat, c.lon, c.t, q);
+        if (q[0] === q[0]) {
+          const a = c.wd * Math.PI / 180, mu = -c.ws * Math.sin(a), mv = -c.ws * Math.cos(a), vec = Math.hypot(q[0] - mu, q[1] - mv);
+          const [fs, fd] = speedDirFromUV(q[0], q[1]), dd = c.ws >= 5 && fs >= 5 ? Math.abs(angDiff(fd, c.wd)) : null;
+          wv += vec; wn++; if (dd != null) { wd += dd; wdn++; }
+          ev.push({ t: c.t, e: vec / 4, kind: 'w' });
+        }
+      }
+      const p = ch[i - 1];
+      if (p && c.t - p.t >= 10 * 60000 && c.t - p.t <= 8 * 3600000) {
+        // the path: from the previous check via the marks rounded in between to this one
+        const via = p.idx && c.idx && c.idx > p.idx ? course.marks.slice(p.idx, c.idx) : [];
+        const pts = [p, ...via, c], realH = (c.t - p.t) / 3600000;
+        let dist = 0; for (let k = 1; k < pts.length; k++) dist += distNm(pts[k - 1].lat, pts[k - 1].lon, pts[k].lat, pts[k].lon);
+        if (dist >= 1 && dist / realH < 25) {
+          const mh = modelPathHours(f, pts, p.t, c.t);
+          if (mh) { const r = Math.log(realH / mh); sp += Math.abs(r); sn++; ev.push({ t: c.t, e: Math.abs(r) / 0.15, kind: 's', pct: (Math.exp(-r) - 1) * 100 }); }
+        }
+      }
+    });
+    if (!ev.length) continue;
+    let sw = 0, se = 0; ev.forEach(x => { const w = W(x.t); sw += w; se += w * x.e; });
+    const lastT = ev[ev.length - 1].t, last = ev.filter(x => x.t === lastT), prevEv = ev.filter(x => x.t < lastT);
+    const lastE = last.reduce((a, x) => a + x.e, 0) / last.length, prevE = prevEv.length ? prevEv.reduce((a, x) => a + x.e, 0) / prevEv.length : null;
+    const trend = prevE == null ? 0 : lastE < prevE * 0.7 && prevE - lastE > 0.25 ? 1 : lastE > prevE * 1.3 && lastE - prevE > 0.25 ? -1 : 0;
+    out.push({ id, n: ev.length, score: se / sw, wind: wn ? { vec: wv / wn, dir: wdn ? wd / wdn : null, n: wn } : null,
+      speed: sn ? { pct: (Math.exp(sp / sn) - 1) * 100, n: sn } : null, trend });
+  }
+  out.sort((a, b) => a.score - b.score);
+  realMemo = { sig, set: s, out };
+  return out;
+}
+// ◉ the model closest to reality (needs at least two pieces of evidence)
+const realId = () => { const r = realityScores(); return r.length && r[0].n >= 2 ? r[0].id : null; };
+const trendTxt = t => t > 0 ? '<span class="early" title="zadnja provjera bolja od prijašnjih">↑ približava se</span>' : t < 0 ? '<span class="late" title="zadnja provjera lošija od prijašnjih">↓ udaljava se</span>' : '<span class="muted">→</span>';
+function realityHtml(compact = false) {
+  const ch = realityChecks(), sc = realityScores(), rid = realId(), ideal = idealId();
+  if (!ch.length) return compact ? '' : '<div class="note">Još nema provjera. Svaki „Odavde, sada“ zapiše poziciju i vrijeme; upiši i vjetar s instrumenata (smjer i brzinu) za najbolju ocjenu modela.</div>';
+  const nw = ch.filter(c => c.ws != null).length;
+  const rows = sc.slice(0, compact ? 4 : 12).map((r, i) => `<tr class="${r.id === rid ? 'real' : ''}"><td><span class="dot" style="background:${mcol(r.id)}"></span>${r.id === rid ? '◉ ' : ''}${r.id === ideal ? '★ ' : ''}${modelById(r.id).name}</td>
+    <td>${r.wind ? `±${r.wind.vec.toFixed(1)} kn${r.wind.dir != null ? ` · ${Math.round(r.wind.dir)}°` : ''}` : '–'}</td><td>${r.speed ? `±${r.speed.pct.toFixed(0)} %` : '–'}</td><td>${trendTxt(r.trend)}</td></tr>`).join('');
+  let gap = '';
+  const R = rid && state.routes[rid], I = ideal && state.routes[ideal];
+  if (rid && ideal) gap = rid === ideal ? `<div class="note good">◉ = ★ – model najbliži stvarnosti je i najbrži: najjači signal za tu rutu.</div>`
+    : R && R.ok && I && I.ok ? `<div class="note">★ idealna (${modelById(ideal).name}) je ${fmtDur((R.eta - I.eta) / 3600000)} brža od ◉ stvarne (${modelById(rid).name}) – idealna vrijedi samo ako vjetar ojača prema tom modelu.</div>` : '';
+  return `<table class="cmp reality"><tr><th>Model</th><th>Vjetar</th><th>Brzina</th><th>Trend</th></tr>${rows}</table>
+    ${gap}<div class="note">${ch.length} provjer${ch.length === 1 ? 'a' : 'e'} (${nw} s vjetrom), zadnja ${fmtTime(ch[ch.length - 1].t, false)}. ${rid ? '' : 'Za ◉ trebaju bar dvije provjere. '}<b>Vjetar</b> = greška modela prema instrumentima; <b>Brzina</b> = koliko je vrijeme između provjera po modelu odstupalo od stvarnog (uz učinkovitost ${settings.efficiency} %). Novije provjere vrijede više.</div>`;
+}
+// "Zapiši samo vjetar": a check without a new route (GPS on only for the fix, if it was off)
+let realLogging = false;
+async function logWindOnly() {
+  const w = typedWind(); if (!w) return toast('Upiši smjer (°) i brzinu (kn) vjetra s instrumenata', 4000);
+  if (realLogging || gpsRouting) return; realLogging = true;
+  const oneShot = !gps.on;
+  try {
+    if (!gps.routable()) toast('Tražim točnu GPS poziciju…', 4000);
+    let f; try { f = await gps.waitRoutable(); } catch (e) { return toast(gpsErrText(e.message), 8000); }
+    const idx = gpsNextIdx(f) || state.liveNext || null;
+    await addRealityCheck({ t: f.t, lat: +f.lat.toFixed(6), lon: +f.lon.toFixed(6), idx, wd: w.wd, ws: w.ws });
+    toast(`Zapisano: ${Math.round(w.wd)}° ${w.ws.toFixed(1)} kn na ${fmtLatLon(f.lat, f.lon)}`, 4000);
+    ['#rwDir', '#rwSpd'].forEach(x => { const e = $(x); if (e) e.value = ''; });
+  } finally {
+    realLogging = false;
+    if (oneShot && gps.on && !settings.gps) { gps.stop(); gpsWake(); }
+    gpsRender(); drawRoutes(); if ($('.tabs [data-tab=routing].on')) renderRoutingTab(); if ($('.tabs [data-tab=compare].on')) renderCompareTab();
+  }
 }
 function gpsExportGpx() {
   if (!gps.track.length) return toast('Trag je prazan');
@@ -3040,8 +3189,8 @@ addEventListener('online', netStatus); addEventListener('offline', netStatus); n
   watch(); setInterval(watch, 20 * 60000);
   setInterval(() => { if (!state.set) return; if (pruneClockW(state.set)) { saveForecast(state.set); useSet(state.set); } setTime(state.time); }, 60000); // keep countdown fresh · expired ClockW go
 })();
-window.ctw = { state, settings, course, map, gps, rulerFn: { rulerToggle, rulerClick, rhumb, ruler }, gpsFn: { gpsVsRoute, gpsPerf, routeFromGps, gpsToggle, gpsRender },
+window.ctw = { state, settings, course, map, gps, rulerFn: { rulerToggle, rulerClick, rhumb, ruler }, gpsFn: { gpsVsRoute, gpsPerf, routeFromGps, gpsToggle, gpsRender }, realFn: { addRealityCheck, realityScores, realId, clearReality, modelPathHours, realityChecks },
   fn: { viewCheck, courseKey, savedMap, showSavedRoutes, saveRoutes, clearCourse, clearRoutes, busy: () => dlBusy || longBusy, uncovered: () => uncoveredShare(), setExtent, dlArea, replayPlay, replayPause, showBoatInfo, setRouteView, deviation, manoeuvres, okRoutes, runRouting, loadCloud, drawCourse, setTime, openSheet, closeSheet, selectModel, renderDataTab, startAreaPick, exportPackage, importPackage, routeAt, longCovered: () => longCovered(state.set), fcDays, doDownload, useSet, dbg: () => { const s = state.set; return { dl: dlBusy, long: longBusy, pend: !!pendingLong, fill: !!fillTimer, unc: +(uncoveredShare() * 100).toFixed(1), t: new Date(state.time).toISOString().slice(5, 16), mode: settings.mode, area: areaSel(), src: settings.source, z: map.getZoom(), lt: s && s.longTried ? Math.round((Date.now() - s.longTried) / 1000) : null, models: s ? s.models.map(id => id.replace('dir_', '') + ':' + (s.fields[id].times ? new Date(ownEnd(s.fields[id])).toISOString().slice(5, 13) : '?')).join(' ') : '', txt: (($('#dlText') || {}).textContent || '').slice(0, 60), toast: (($('#toast') || {}).textContent || '').slice(0, 50) }; },
     buildMoja: () => { const a = performance.now(); const f = buildMoja(); return { ms: Math.round(performance.now() - a), ok: !!f }; },
     replayFreeze: () => { rp.on = false; cancelAnimationFrame(rp.raf); clearTimeout(rp.bg); },   // test only: stop without redrawing
-    showObs: p => showObs(p), viewCheckLite: () => ({ full: rp.full, every: Math.round(rp.every), on: rp.on, heal: rp.heal, err: errLog.slice(-2) }), wx: () => wxLayer, markLayer: () => markLayer, routeLayer: () => routeLayer, wx: () => wxLayer, particles: () => particleLayer, chart: () => chartLayer } };
+    showObs: p => showObs(p), viewCheckLite: () => ({ full: rp.full, every: Math.round(rp.every), on: rp.on, heal: rp.heal, err: errLog.slice(-2) }), wx: () => wxLayer, markLayer: () => markLayer, routeLayer: () => routeLayer, drawRoutes, wx: () => wxLayer, particles: () => particleLayer, chart: () => chartLayer } };

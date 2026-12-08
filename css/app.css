@@ -595,3 +595,9 @@ body.nogps #fabGps, body.nogps #gpsCard { display: none !important; }
 .routepick .btn { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 6px; font-weight: 600; }
 .routepick .btn small { font-weight: 400; font-size: 11px; opacity: .8; }
 #gpsCard #gpsRoute { margin-top: 6px; }
+/* v7.2: reality checks */
+.rw { display: flex; gap: 6px; }
+.rw input { width: 84px; }
+.ideal.real { border-color: #00e676; background: rgba(0, 230, 118, .1); }
+table.cmp.reality tr.real td { background: rgba(0, 230, 118, .12); }
+.note.good { border-left: 3px solid #00e676; }

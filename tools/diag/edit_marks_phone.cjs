@@ -37,6 +37,11 @@ let bad = 0; const ok = (c, m) => { console.log((c ? 'OK   ' : 'FAIL ') + m); if
     if (await dlg()) { await p.click('#mdOk'); await p.waitForTimeout(500); }
     ok(await nMarks() === n0 + 1, `oznaka dodana (${n0} → ${await nMarks()})`);
   } else ok(false, 'ALADIN ruta nije izračunata');
+  // a station badge (like the real ones: marker in the routes pane, a tap opens its bubble) – placed on the map centre-left
+  await p.evaluate(() => { const m = window.ctw.map, c = m.getCenter(), L = window.L;
+    L.marker([c.lat + 0.02, c.lng - 0.03], { pane: 'routes', icon: L.divIcon({ className: 'obsicon', html: '<div class="obsm buoy"><i class="calm"></i><b>12</b></div>', iconSize: [0, 0] }) })
+      .on('click', () => L.popup({ className: 'obspopup' }).setLatLng(m.getCenter()).setContent('postaja').openOn(m)).addTo(m); });
+  await p.waitForTimeout(300);
   // tap on an observation-station badge, if any is on screen
   const ob = await p.evaluate(() => { const vw = innerWidth, vh = innerHeight; for (const e of document.querySelectorAll('.leaflet-routes-pane .obsicon, .leaflet-live-pane .bolticon')) { const r = e.getBoundingClientRect(), c = e.firstElementChild ? e.firstElementChild.getBoundingClientRect() : r; const x = c.left + c.width / 2, y = c.top + c.height / 2; if (x > 30 && x < vw - 30 && y > 140 && y < vh - 160) return { x, y, n: document.querySelectorAll('.obsicon').length }; } return { n: document.querySelectorAll('.obsicon').length }; });
   console.log('postaja', JSON.stringify(ob));

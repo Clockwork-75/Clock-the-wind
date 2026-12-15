@@ -11,11 +11,14 @@ let bad = 0; const ok = (c, m) => { console.log((c ? 'OK   ' : 'FAIL ') + m); if
   await p.addInitScript(() => { localStorage.setItem('ctw.intro', 'off'); localStorage.setItem('ctw.settings', JSON.stringify({ mode: 'forecast', source: 'cloud', boatId: 'leeloo-dh', gps: true })); });
   await p.goto(base + 'index.html');
   await p.waitForFunction(() => window.ctw && window.ctw.state.set, null, { timeout: 180000 });
+  await p.waitForTimeout(3000);
+  ok(!(await p.evaluate(() => window.ctw.gps.on)) && !(await p.evaluate(() => window.ctw.settings.gps)), 'GPS NIJE uključen sam pri pokretanju (iako je zadnji put bio uključen)');
+  await p.click('#fabGps');
   await p.waitForFunction(() => window.ctw.gps.on && window.ctw.gps.fix, null, { timeout: 30000 }).catch(() => {});
   await p.waitForTimeout(2500);
   const vis = () => p.evaluate(() => { const c = document.querySelector('#gpsCard'); return !!c && !c.classList.contains('hidden') && getComputedStyle(c).display !== 'none'; });
   const boat = () => p.evaluate(() => !!document.querySelector('.gpsmk'));
-  ok(await p.evaluate(() => window.ctw.gps.on), 'GPS uključen (iz postavki)');
+  ok(await p.evaluate(() => window.ctw.gps.on), 'GPS uključen tek pritiskom na gumb');
   ok(!(await vis()), 'bez regate: GPS kartica skrivena');
   ok(await boat(), 'bez regate: pozicija broda ostaje na karti');
   await p.screenshot({ path: 'shots/gps741_forecast.png' });
@@ -39,6 +42,9 @@ let bad = 0; const ok = (c, m) => { console.log((c ? 'OK   ' : 'FAIL ') + m); if
   // a GPS fix update must not bring the card back
   await ctx.setGeolocation({ latitude: 43.49, longitude: 16.42, accuracy: 5 }); await p.waitForTimeout(3000);
   ok(!(await vis()), 'nova GPS pozicija bez regate ne vraća karticu');
+  // a new start of the app: GPS off again
+  await p.reload(); await p.waitForFunction(() => window.ctw && window.ctw.state.set, null, { timeout: 180000 }); await p.waitForTimeout(3000);
+  ok(!(await p.evaluate(() => window.ctw.gps.on)), 'ponovno pokretanje aplikacije: GPS isključen');
   await b.close();
   console.log(bad ? `\n${bad} GREŠAKA` : '\nSVE OK'); process.exit(bad ? 1 : 0);
 })().catch(e => { console.log('FAIL', e); process.exit(1); });

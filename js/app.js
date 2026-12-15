@@ -3181,9 +3181,11 @@ addEventListener('online', netStatus); addEventListener('offline', netStatus); n
   if (set) useSet(set); else renderChips();
   if (set) await showSavedRoutes();   // routes come back only if you saved them for this regatta
   particleLayer.start();
-  // GPS: the saved track comes back; the position is switched on by itself only if you left it on
+  // GPS: the saved track comes back; the position itself is never switched on by the app (7.4.1, it costs battery) –
+  // only by your tap on ⌖ / „Odavde, sada”, and only until the app is closed
   gps.loadTrack(await kv.get('gps:track').catch(() => null)); gpsDrawTrack();
-  if (settings.gps && GPS_UI) gpsToggle(true, false); else gpsRender();
+  if (settings.gps) { settings.gps = false; saveSettings(); }
+  gpsRender();
   map.invalidateSize();
   // the map must always fill the screen: after turning the iPad, Split View or a toolbar change iOS sometimes reports the
   // new size late – the map then kept the old width and the right part of the screen stayed white

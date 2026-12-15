@@ -18,6 +18,7 @@ open('/tmp/small.nc', 'wb').write(b)
 st, h, b, dt = 0, {}, b'', 0
 print('small geojson', st, round(dt, 1), len(b), b[:300])
 print(subprocess.run([sys.executable, '-m', 'pip', 'install', '-q', 'netCDF4', 'numpy'], capture_output=True, text=True).stderr[-400:])
+import site, importlib; sys.path.append(site.getusersitepackages()); importlib.invalidate_caches()
 import netCDF4 as N, numpy as np
 d = N.Dataset('/tmp/small.nc'); print('  vars', {k: (v.dimensions, v.shape, getattr(v, 'units', '')) for k, v in d.variables.items()})
 for k in ('lat', 'latitude', 'y'):

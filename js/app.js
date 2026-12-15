@@ -31,6 +31,8 @@ const DEFAULTS = {
 const settings = Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem('ctw.settings') || '{}'));
 if (settings.basemap === 'offline' && !localStorage.getItem('ctw.v2')) { settings.basemap = 'nautical'; localStorage.setItem('ctw.v2', '1'); }
 if (!localStorage.getItem('ctw.v22days')) { if (!settings.fcDays || settings.fcDays <= 3) settings.fcDays = 15; localStorage.setItem('ctw.v22days', '1'); localStorage.setItem('ctw.settings', JSON.stringify(settings)); }
+// 7.4: C-LAEF 1 km is new in the cloud – whoever picked the cloud models by hand gets it too (once; untick it to drop it)
+if (Array.isArray(settings.cloudModels) && !localStorage.getItem('ctw.v74claef')) { if (!settings.cloudModels.includes('dir_claef')) settings.cloudModels.push('dir_claef'); localStorage.setItem('ctw.v74claef', '1'); localStorage.setItem('ctw.settings', JSON.stringify(settings)); }
 const saveSettings = () => localStorage.setItem('ctw.settings', JSON.stringify(settings));
 // v0.6: lighter defaults for Open-Meteo (free daily quota)
 if (!localStorage.getItem('ctw.v6')) {
@@ -305,7 +307,7 @@ function useSet(set) {
   pruneClockW(set);
   for (const id of cwIds(set)) set.fields[id].strictTime = true;
   for (const id of set.models) fillTimeGaps(set.fields[id]);
-  const pref = ['dir_aladin', 'italia_meteo_arpae_icon_2i', 'dir_icon_eu', 'icon_eu', 'ecmwf_ifs', 'dir_ecmwf', 'dir_icon_d2', 'icon_d2', 'knmi_harmonie_arome_europe'];
+  const pref = ['dir_aladin', 'dir_claef', 'italia_meteo_arpae_icon_2i', 'dir_icon_eu', 'icon_eu', 'ecmwf_ifs', 'dir_ecmwf', 'dir_icon_d2', 'icon_d2', 'knmi_harmonie_arome_europe'];
   if (!state.modelId || !set.fields[state.modelId]) state.modelId = pref.find(id => set.fields[id]) || set.models[0];
   state.wind = withFallback(set, state.modelId);
   if (state.layer === 'conf' && !cwIds(set).length) { state.layer = settings.layer = 'wind'; saveSettings(); $$('#layerbar [data-layer]').forEach(x => x.classList.toggle('on', x.dataset.layer === 'wind')); renderLegend(); }
@@ -1809,7 +1811,7 @@ async function runRouting(ids, override = {}) {
   // the forecast must cover the whole course: wait for a download in progress, then fill the course once if needed
   if (!override.marks && navigator.onLine && state.set) {
     for (let i = 0; i < 360 && dlBusy; i++) await new Promise(r => setTimeout(r, 500));
-    const cb = courseBBox(), REGIONAL = ['dir_icon_d2', 'icon_d2', 'knmi_harmonie_arome_europe'];
+    const cb = courseBBox(), REGIONAL = ['dir_icon_d2', 'icon_d2', 'dir_claef', 'knmi_harmonie_arome_europe'];
     const short = id => { const f = state.set.fields[id]; if (!f || !f.nx || isDerived(id) || REGIONAL.includes(id)) return false; const e = extentOf(f); return !(cb.s >= e.s && cb.n <= e.n && cb.w >= e.w && cb.e <= e.e); };
     const need = fcMode() ? 0 : dlWindow().t1;   // start + estimated race time + reserve, for THIS course
     const early = id => { const f = state.set.fields[id]; return !!f && !isDerived(id) && !REGIONAL.includes(id) && need && (f.validUntil || 0) < need - H1 && f.times[0] <= (override.startTime || raceStart()); };
@@ -2428,7 +2430,7 @@ function windOfRoute() {
 function viewCheck() {
   const st = state, s = st.set, H = 3600000, L = [];
   L.push(`GPS: ${gps.status()}${gps.fix ? ` ±${Math.round(gps.fix.acc)} m` : ''} · primljeno ${gps.count}, odbačeno ${gps.rejected} · trag ${gps.track.length}`);
-  L.push(`Verzija 7.2 · izvor ${s ? s.source || s.quality : '–'} · paket izrađen ${s && s.created ? fmtTime(+s.created) : '–'}`);
+  L.push(`Verzija 7.4 · izvor ${s ? s.source || s.quality : '–'} · paket izrađen ${s && s.created ? fmtTime(+s.created) : '–'}`);
   if (!s || !st.wind) { L.push('Nema prognoze na karti'); return L; }
   const f = st.wind, ft = f.times, step = ft.length > 1 ? (ft[1] - ft[0]) / H : 0;
   L.push(`Karta: ${modelById(st.modelId).name} (${st.modelId}) · sloj ${st.layer} · polje je model iz paketa: ${s.fields[st.modelId] === f ? 'da' : 'NE'}`);
@@ -2701,7 +2703,7 @@ function renderSettingsTab() {
     <button id="introPlay" class="btn block">Pokaži animaciju</button>
     <button id="viewCheck" class="btn block">Provjera prikaza</button>
     <div id="viewCheckOut" class="note" style="white-space:pre-line;user-select:text;-webkit-user-select:text"></div>
-    <div class="note">Verzija 7.2 · Instaliraj: Safari → Dijeli → „Dodaj na početni zaslon" (iPhone/iPad) ili Safari → Datoteka → „Dodaj u Dock" (Mac).</div>
+    <div class="note">Verzija 7.4 · Instaliraj: Safari → Dijeli → „Dodaj na početni zaslon" (iPhone/iPad) ili Safari → Datoteka → „Dodaj u Dock" (Mac).</div>
     <h3>Obriši ClockW modele</h3>
     <div id="cwDelBox">${cwDeleteHtml()}</div>
     <h3>Obriši sve</h3>

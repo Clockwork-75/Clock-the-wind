@@ -1,6 +1,6 @@
 // Clock the Wind – cloud forecast package builder.
 // Runs on GitHub Actions (or any machine with Node 20+ and bzip2): downloads open-data GRIBs straight from
-// DWD (ICON-D2, ICON-EU), ECMWF (IFS 0.25°) and NOAA (GFS), plus waves/currents and – if possible – ICON-2I
+// DWD (ICON-D2, ICON-EU), DHMZ (ALADIN-HR), GeoSphere Austria (C-LAEF 1 km), Météo-France (ARPEGE), ECMWF (IFS 0.25°) and NOAA (GFS), plus waves/currents and – if possible – ICON-2I
 // from Open-Meteo, crops everything to the Adriatic and writes one compact package (data/latest.ctw).
 // No API limits apply to the open-data sources.  Usage: node tools/cloud/build_package.mjs data/latest.ctw
 import { writeFileSync, mkdirSync, readFileSync } from 'node:fs';
@@ -44,6 +44,14 @@ const toAB = b => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
 // name: what the file holds when its own code says nothing we know (DWD 'lpi'), or to tell ECMWF's CAPE apart
 function addMsgs(buf, msgs, box = BBOX, name = null) { for (const m of decodeGrib(toAB(buf), name ? { name } : {})) { const c = cropMsg(m, box); if (c) msgs.push(c); } }
 
+// the regular-grid file the Python helpers write (icon_native.py, claef.py): 'CTWN', header length, JSON header, Float32 fields
+function readCTWN(tmp) {
+  const buf = readFileSync(tmp), hl = buf.readUInt32LE(4), hdr = JSON.parse(buf.toString('utf8', 8, 8 + hl));
+  const n = hdr.grid.ni * hdr.grid.nj, base = 8 + hl;
+  const msgs = hdr.msgs.map((m, k) => ({ name: m.name, valid: m.valid, grid: hdr.grid, vals: new Float32Array(buf.buffer.slice(buf.byteOffset + base + k * n * 4, buf.byteOffset + base + (k + 1) * n * 4)) }));
+  return { hdr, msgs };
+}
+
 // ---------------- DWD ICON (D2 / EU) ----------------
 // Since December 2026 DWD publishes ICON only on its native triangular grid (weather/nwp/v1/…, CCSDS-packed GRIB2).
 // tools/cloud/icon_native.py (eccodes) reads it and puts it on a regular lat-lon grid over the Adriatic.
@@ -52,12 +60,26 @@ async function dwd(kind) {
   const r = spawnSync('python3', [join(dirname(new URL(import.meta.url).pathname), 'icon_native.py'), kind, String(t0), String(t1), String(BBOX.s), String(BBOX.n), String(BBOX.w), String(BBOX.e), tmp], { encoding: 'utf8', maxBuffer: 1 << 26 });
   if (r.stderr) log(r.stderr.trim());
   if (r.status !== 0) throw new Error((r.stderr || r.error && r.error.message || 'icon_native.py').trim().split('\n').pop());
-  const buf = readFileSync(tmp), hl = buf.readUInt32LE(4), hdr = JSON.parse(buf.toString('utf8', 8, 8 + hl));
-  const n = hdr.grid.ni * hdr.grid.nj, base = 8 + hl;
-  const msgs = hdr.msgs.map((m, k) => ({ name: m.name, valid: m.valid, grid: hdr.grid, vals: new Float32Array(buf.buffer.slice(buf.byteOffset + base + k * n * 4, buf.byteOffset + base + (k + 1) * n * 4)) }));
+  const { hdr, msgs } = readCTWN(tmp);
   log(`ICON-${kind.toUpperCase()} run ${ymd(hdr.run)} ${hh(hdr.run)}z: ${msgs.length} polja`);
   const f = gribToField(msgs, null, kind === 'd2' ? 'dir_icon_d2' : 'dir_icon_eu'); f.run = { runInit: hdr.run }; return f;
 }
+
+// ---------------- GeoSphere Austria C-LAEF 1 km (open data, CC BY 4.0) ----------------
+// domain AlpeAdria down to 43.0° N (Kvarner, northern and central Dalmatia, Vis, Jabuka); runs every 3 h, ~60 h, hourly.
+// tools/cloud/claef.py fetches u, v and gusts at 10 m from GeoSphere's dataset API (NetCDF) and keeps every 2nd point (~2 km).
+const CLAEF_BOX = { s: 43.0, n: BBOX.n, w: BBOX.w, e: 17.8 };   // east of 17.8° E there is no sea north of 43° N
+async function claef() {
+  const tmp = '/tmp/claef.bin';
+  const r = spawnSync('python3', [join(dirname(new URL(import.meta.url).pathname), 'claef.py'), String(CLAEF_BOX.s), String(CLAEF_BOX.n), String(CLAEF_BOX.w), String(CLAEF_BOX.e), '2', tmp], { encoding: 'utf8', maxBuffer: 1 << 26, timeout: 25 * 60000 });
+  if (r.stderr) log(r.stderr.trim());
+  if (r.status !== 0) throw new Error((r.stderr || r.error && r.error.message || 'claef.py').trim().split('\n').pop());
+  const { hdr, msgs } = readCTWN(tmp);
+  const f = gribToField(msgs.filter(m => m.valid >= t0 - H), null, 'dir_claef'); f.run = { runInit: hdr.run };
+  f.meta = CLAEF_META;
+  return f;
+}
+const CLAEF_META = { id: 'dir_claef', name: 'C-LAEF', res: '1 km · GeoSphere', color: '#c6ff00', note: 'GeoSphere Austria C-LAEF 1 km (CC BY 4.0) – Jadran sjeverno od 43° N (Kvarner – Vis, Jabuka), ~60 h, svaki sat' };
 
 // ---------------- ECMWF open data (IFS 0.25°) ----------------
 async function ecmwf() {
@@ -173,7 +195,7 @@ async function aladinPrevious() {
 // ---------------- build ----------------
 const fields = {}, errors = [];
 const times = []; for (let t = t0; t <= t1; t += H) times.push(t);
-for (const [name, job] of [['ICON-D2', () => dwd('d2')], ['ICON-EU', () => dwd('eu')], ['ALADIN', aladin], ['ARPEGE', arpege], ['ECMWF', ecmwf], ['GFS', gfs]].filter(([n]) => !process.env.CTW_ONLY || process.env.CTW_ONLY.split(',').includes(n))) {
+for (const [name, job] of [['ICON-D2', () => dwd('d2')], ['ICON-EU', () => dwd('eu')], ['ALADIN', aladin], ['C-LAEF', claef], ['ARPEGE', arpege], ['ECMWF', ecmwf], ['GFS', gfs]].filter(([n]) => !process.env.CTW_ONLY || process.env.CTW_ONLY.split(',').includes(n))) {
   try { const f = await job(); fields[f.model] = f; }
   catch (e) {
     errors.push(`${name}: ${e.message}`); log('!!', name, e.message);
@@ -193,7 +215,7 @@ try {
   catch (e2) { errors.push('valovi/struje: ' + e2.message); }
 }
 if (!fields.marine) fields.marine = { lat0: BBOX.s, lon0: BBOX.w, dlat: 1, dlon: 1, nx: 1, ny: 1, times, vars: { wave: new Float32Array(times.length).fill(NaN), waveDir: new Float32Array(times.length).fill(NaN), wavePer: new Float32Array(times.length).fill(NaN), cu: new Float32Array(times.length).fill(NaN), cv: new Float32Array(times.length).fill(NaN) } };
-const order = ['dir_aladin', 'italia_meteo_arpae_icon_2i', 'dir_icon_d2', 'dir_icon_eu', 'dir_arpege', 'dir_ecmwf', 'dir_gfs'];
+const order = ['dir_aladin', 'dir_claef', 'italia_meteo_arpae_icon_2i', 'dir_icon_d2', 'dir_icon_eu', 'dir_arpege', 'dir_ecmwf', 'dir_gfs'];
 const models = order.filter(id => fields[id]);
 if (!models.length) { console.error('Nijedan model – paket se ne zapisuje', errors); process.exit(1); }
 const set = { id: 'cloud-' + Date.now(), created: Date.now(), bbox: BBOX, quality: 'cloud', source: 'cloud', mode: 'forecast', window: { t0, t1 }, models, empty: [], errors, times, fields };

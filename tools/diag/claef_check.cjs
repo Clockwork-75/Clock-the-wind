@@ -35,6 +35,7 @@ let bad = 0; const ok = (c, m) => { console.log((c ? 'OK   ' : 'FAIL ') + m); if
   const bar = await p.evaluate(() => [...document.querySelectorAll('#modelChips .chip')].map(x => x.dataset.model));
   console.log('traka modela:', JSON.stringify(bar));
   ok(bar.length && bar[0] === 'dir_aladin' && bar[1] === 'dir_claef', 'traka modela: ALADIN-HR pa C-LAEF');
+  ok(await p.evaluate(() => getComputedStyle(document.querySelector('#modelChips .chip[data-model=dir_claef]')).getPropertyValue('--mc').trim().toLowerCase() === '#c6ff00'), 'C-LAEF ima svoju boju (limun-zelena)');
   await p.evaluate(() => window.ctw.fn.selectModel('dir_claef')); await p.waitForTimeout(1500);
   await p.screenshot({ path: 'shots/claef_map.png' });
   // routing the Jabuka course with C-LAEF only

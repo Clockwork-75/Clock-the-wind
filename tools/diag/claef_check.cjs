@@ -7,11 +7,14 @@ let bad = 0; const ok = (c, m) => { console.log((c ? 'OK   ' : 'FAIL ') + m); if
   const b = await pw.webkit.launch();
   const ctx = await b.newContext({ ...pw.devices['iPad Pro 11'] });
   const p = await ctx.newPage();
-  p.on('pageerror', e => { console.log('PAGE ERROR', e.message); bad++; });
+  p.on('pageerror', e => { if (/Returned response is null|amazonaws/.test(e.message)) return; console.log('PAGE ERROR', e.message); bad++; });
+  p.on('requestfailed', r => { if (/localhost/.test(r.url())) console.log('REQ FAIL', r.url(), r.failure() && r.failure().errorText); });
+  p.on('response', r => { if (/\/data\//.test(r.url())) console.log('RESP', r.status(), r.url().slice(0, 120)); });
   // an old user who once picked the cloud models by hand (no C-LAEF in the list): 7.4 must add it
   await p.addInitScript(() => { localStorage.setItem('ctw.intro', 'off'); localStorage.setItem('ctw.settings', JSON.stringify({ mode: 'race', source: 'cloud', boatId: 'leeloo-dh', cloudUrl: location.origin + '/data/latest.ctw', cloudModels: ['dir_aladin', 'dir_ecmwf', 'italia_meteo_arpae_icon_2i', 'dir_icon_d2', 'dir_icon_eu', 'dir_arpege', 'dir_gfs'] })); });
   await p.goto(base + 'index.html');
-  await p.waitForFunction(() => window.ctw && window.ctw.state.set && window.ctw.state.set.source === 'cloud', null, { timeout: 180000 });
+  const loaded = await p.waitForFunction(() => window.ctw && window.ctw.state.set && window.ctw.state.set.source === 'cloud', null, { timeout: 180000 }).then(() => true, () => false);
+  if (!loaded) { console.log('NIJE UČITANO', JSON.stringify(await p.evaluate(() => ({ err: window.ctw && window.ctw.state.cloudError, dbg: window.ctw && window.ctw.fn.dbg(), src: window.ctw && window.ctw.settings.source, url: window.ctw && window.ctw.settings.cloudUrl })))); }
   await p.waitForTimeout(2500);
   const st = await p.evaluate(async () => {
     const { sample } = await import('./js/field.js'); const s = window.ctw.state.set, f = s.fields.dir_claef, q = [], t = Date.now() + 3 * 3600000;

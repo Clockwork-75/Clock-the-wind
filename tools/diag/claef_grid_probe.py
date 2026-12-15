@@ -15,9 +15,9 @@ st, h, b, dt = req({'parameters': ['10u', '10v', '10fg'], 'bbox': '43.0,15.0,43.
 print('small netcdf', st, round(dt, 1), 's', len(b), h.get('Content-Type'), h.get('X-RateLimit-Remaining-hour') or {k: v for k, v in h.items() if 'rate' in k.lower()})
 print('  head', b[:8])
 open('/tmp/small.nc', 'wb').write(b)
-st, h, b, dt = req({'parameters': ['10u'], 'bbox': '43.0,15.0,43.05,15.05', 'output_format': 'geojson'})
+st, h, b, dt = 0, {}, b'', 0
 print('small geojson', st, round(dt, 1), len(b), b[:300])
-subprocess.run('pip install -q netCDF4 numpy 2>&1 | tail -1', shell=True)
+print(subprocess.run([sys.executable, '-m', 'pip', 'install', '-q', 'netCDF4', 'numpy'], capture_output=True, text=True).stderr[-400:])
 import netCDF4 as N, numpy as np
 d = N.Dataset('/tmp/small.nc'); print('  vars', {k: (v.dimensions, v.shape, getattr(v, 'units', '')) for k, v in d.variables.items()})
 for k in ('lat', 'latitude', 'y'):

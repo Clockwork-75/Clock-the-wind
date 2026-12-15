@@ -656,6 +656,7 @@ const FLAG = (kind) => `<svg viewBox="0 0 32 40" width="30" height="38"><ellipse
     : '<g stroke="#111" stroke-width="1"><rect x="10" y="4" width="19" height="13" fill="#fff"/><path fill="#111" d="M10 4h4.75v3.25H10zM19.5 4h4.75v3.25H19.5zM14.75 7.25h4.75v3.25h-4.75zM24.25 7.25H29v3.25h-4.75zM10 10.5h4.75v3.25H10zM19.5 10.5h4.75v3.25H19.5zM14.75 13.75h4.75V17h-4.75zM24.25 13.75H29V17h-4.75z"/></g>'}</svg>`;
 function drawCourse() {
   markLayer.clearLayers();
+  try { gpsCardVis(); } catch { /* GPS not set up yet at start-up */ }
   if (settings.mode !== 'race') return;           // no regatta → clean forecast map, no buoys
   const n = course.marks.length;
   courseLine = L.polyline(course.marks.map(m => [m.lat, m.lon]), { color: '#fff', weight: 1.5, dashArray: '5 6', opacity: 0.75, interactive: false }).addTo(markLayer);
@@ -682,6 +683,7 @@ function setMode(m) {
   if (settings.mode === m) { updateModePill(); return; }
   settings.mode = m; saveSettings();
   if (m !== 'race' && state.editing) setEditing(false);
+  gpsCardVis();
   drawCourse();
   if (m === 'race') { routeLayer.addTo(map); updateBoats(); setTimeout(() => maybeFillWindow(300), 500); } else { replayPause(); if (boatPopup) map.closePopup(boatPopup); routeLayer.remove(); }
   renderReplayBar();
@@ -2430,7 +2432,7 @@ function windOfRoute() {
 function viewCheck() {
   const st = state, s = st.set, H = 3600000, L = [];
   L.push(`GPS: ${gps.status()}${gps.fix ? ` ±${Math.round(gps.fix.acc)} m` : ''} · primljeno ${gps.count}, odbačeno ${gps.rejected} · trag ${gps.track.length}`);
-  L.push(`Verzija 7.4 · izvor ${s ? s.source || s.quality : '–'} · paket izrađen ${s && s.created ? fmtTime(+s.created) : '–'}`);
+  L.push(`Verzija 7.4.1 · izvor ${s ? s.source || s.quality : '–'} · paket izrađen ${s && s.created ? fmtTime(+s.created) : '–'}`);
   if (!s || !st.wind) { L.push('Nema prognoze na karti'); return L; }
   const f = st.wind, ft = f.times, step = ft.length > 1 ? (ft[1] - ft[0]) / H : 0;
   L.push(`Karta: ${modelById(st.modelId).name} (${st.modelId}) · sloj ${st.layer} · polje je model iz paketa: ${s.fields[st.modelId] === f ? 'da' : 'NE'}`);
@@ -2703,7 +2705,7 @@ function renderSettingsTab() {
     <button id="introPlay" class="btn block">Pokaži animaciju</button>
     <button id="viewCheck" class="btn block">Provjera prikaza</button>
     <div id="viewCheckOut" class="note" style="white-space:pre-line;user-select:text;-webkit-user-select:text"></div>
-    <div class="note">Verzija 7.4 · Instaliraj: Safari → Dijeli → „Dodaj na početni zaslon" (iPhone/iPad) ili Safari → Datoteka → „Dodaj u Dock" (Mac).</div>
+    <div class="note">Verzija 7.4.1 · Instaliraj: Safari → Dijeli → „Dodaj na početni zaslon" (iPhone/iPad) ili Safari → Datoteka → „Dodaj u Dock" (Mac).</div>
     <h3>Obriši ClockW modele</h3>
     <div id="cwDelBox">${cwDeleteHtml()}</div>
     <h3>Obriši sve</h3>
@@ -2868,6 +2870,8 @@ function gpsDrawTrack() {
   }
   gpsDrawn = gps.track.length;
 }
+function gpsCardWanted() { return settings.mode === 'race' && course.marks.length >= 2; }
+function gpsCardVis() { const c = $('#gpsCard'); if (!c) return; if (!gps.on || !gpsCardWanted()) { c.classList.add('hidden'); c._html = ''; } else gpsRender(); }
 function gpsRender() {
   const st = gps.status(), f = gps.fix, card = $('#gpsCard'), fab = $('#fabGps');
   const [stTxt, cls] = GPS_ST[st] || ['', 'off'];
@@ -2892,7 +2896,9 @@ function gpsRender() {
     }
   }
   if (!card) return;
-  if (!gps.on) { card.classList.add('hidden'); card._html = ''; return; }
+  // 7.4.1: the card (position, "Odavde, sada") belongs to a race – without an active regatta with a course it only hides
+  // the map; the boat's position stays on the map
+  if (!gps.on || !gpsCardWanted()) { card.classList.add('hidden'); card._html = ''; return; }
   card.classList.remove('hidden');
   const age = f ? Math.max(0, Math.round((Date.now() - f.t) / 1000)) : 0;
   const accTxt = f ? `±${f.acc < 10 ? f.acc.toFixed(0) : Math.round(f.acc)} m` : '';

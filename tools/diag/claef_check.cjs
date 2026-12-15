@@ -9,7 +9,7 @@ let bad = 0; const ok = (c, m) => { console.log((c ? 'OK   ' : 'FAIL ') + m); if
   const p = await ctx.newPage();
   p.on('pageerror', e => { console.log('PAGE ERROR', e.message); bad++; });
   // an old user who once picked the cloud models by hand (no C-LAEF in the list): 7.4 must add it
-  await p.addInitScript(() => { localStorage.setItem('ctw.intro', 'off'); localStorage.setItem('ctw.settings', JSON.stringify({ mode: 'race', source: 'cloud', boatId: 'leeloo-dh', cloudModels: ['dir_aladin', 'dir_ecmwf', 'italia_meteo_arpae_icon_2i', 'dir_icon_d2', 'dir_icon_eu', 'dir_arpege', 'dir_gfs'] })); });
+  await p.addInitScript(() => { localStorage.setItem('ctw.intro', 'off'); localStorage.setItem('ctw.settings', JSON.stringify({ mode: 'race', source: 'cloud', boatId: 'leeloo-dh', cloudUrl: location.origin + '/data/latest.ctw', cloudModels: ['dir_aladin', 'dir_ecmwf', 'italia_meteo_arpae_icon_2i', 'dir_icon_d2', 'dir_icon_eu', 'dir_arpege', 'dir_gfs'] })); });
   await p.goto(base + 'index.html');
   await p.waitForFunction(() => window.ctw && window.ctw.state.set && window.ctw.state.set.source === 'cloud', null, { timeout: 180000 });
   await p.waitForTimeout(2500);
@@ -37,8 +37,8 @@ let bad = 0; const ok = (c, m) => { console.log((c ? 'OK   ' : 'FAIL ') + m); if
   // routing the Jabuka course with C-LAEF only
   await p.evaluate(() => window.ctw.fn.openSheet('course')); await p.selectOption('#regSel', 'jabuka'); await p.waitForTimeout(800);
   await p.evaluate(() => window.ctw.fn.runRouting(['dir_claef', 'dir_aladin']));
-  await p.waitForFunction(() => ['dir_claef', 'dir_aladin'].every(id => { const r = window.ctw.state.routes[id]; return r && (r.ok || r.error); }), null, { timeout: 400000 });
-  const rr = await p.evaluate(() => ['dir_claef', 'dir_aladin'].map(id => { const r = window.ctw.state.routes[id]; return { id, ok: r.ok, err: r.error, h: r.ok ? +r.stats.hours.toFixed(2) : null, nm: r.ok ? +r.stats.dist.toFixed(1) : null }; }));
+  await p.waitForFunction(() => ['dir_claef', 'dir_aladin'].every(id => { const r = window.ctw.state.routes[id]; return r && (r.ok || r.error); }), null, { timeout: 400000 }).catch(() => {});
+  const rr = await p.evaluate(() => ['dir_claef', 'dir_aladin'].map(id => { const r = window.ctw.state.routes[id] || { error: 'nema rute' }; return { id, ok: r.ok, err: r.error, h: r.ok ? +r.stats.hours.toFixed(2) : null, nm: r.ok ? +r.stats.dist.toFixed(1) : null }; }));
   console.log('rute:', JSON.stringify(rr));
   const c = rr.find(x => x.id === 'dir_claef');
   ok(c.ok || /pokriva|43/.test(c.err || ''), `ruta C-LAEF: ${c.ok ? c.h + ' h, ' + c.nm + ' nm' : c.err}`);

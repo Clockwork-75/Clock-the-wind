@@ -2,7 +2,7 @@
 
 The model's domain ends at 43.0° N, so it covers Kvarner, northern and central Dalmatia down to Vis and Jabuka.
 The API allows 10 million data points per request: one request per parameter (u, v, gusts at 10 m) keeps each under it.
-Every 2nd point is kept (~2 km), as for ALADIN-HR – the model itself still runs at 1 km.
+STRIDE 1 = the full 1 km grid (7.4.2); 2 = every 2nd point (~2 km, 7.4–7.4.1).
 Usage: claef.py S N W E STRIDE OUT
 """
 import sys, json, struct, time, urllib.request, urllib.parse, datetime as dt

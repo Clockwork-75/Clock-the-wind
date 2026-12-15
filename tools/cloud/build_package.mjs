@@ -67,11 +67,11 @@ async function dwd(kind) {
 
 // ---------------- GeoSphere Austria C-LAEF 1 km (open data, CC BY 4.0) ----------------
 // domain AlpeAdria down to 43.0° N (Kvarner, northern and central Dalmatia, Vis, Jabuka); runs every 3 h, ~60 h, hourly.
-// tools/cloud/claef.py fetches u, v and gusts at 10 m from GeoSphere's dataset API (NetCDF) and keeps every 2nd point (~2 km).
+// tools/cloud/claef.py fetches u, v and gusts at 10 m from GeoSphere's dataset API (NetCDF) – since 7.4.2 the full 1 km grid.
 const CLAEF_BOX = { s: 43.0, n: BBOX.n, w: BBOX.w, e: 17.8 };   // east of 17.8° E there is no sea north of 43° N
 async function claef() {
   const tmp = '/tmp/claef.bin';
-  const r = spawnSync('python3', [join(dirname(new URL(import.meta.url).pathname), 'claef.py'), String(CLAEF_BOX.s), String(CLAEF_BOX.n), String(CLAEF_BOX.w), String(CLAEF_BOX.e), '2', tmp], { encoding: 'utf8', maxBuffer: 1 << 26, timeout: 25 * 60000 });
+  const r = spawnSync('python3', [join(dirname(new URL(import.meta.url).pathname), 'claef.py'), String(CLAEF_BOX.s), String(CLAEF_BOX.n), String(CLAEF_BOX.w), String(CLAEF_BOX.e), '1', tmp], { encoding: 'utf8', maxBuffer: 1 << 26, timeout: 25 * 60000 });
   if (r.stderr) log(r.stderr.trim());
   if (r.status !== 0) throw new Error((r.stderr || r.error && r.error.message || 'claef.py').trim().split('\n').pop());
   const { hdr, msgs } = readCTWN(tmp);
@@ -172,8 +172,8 @@ async function aladin() {
     if (!best || first > best.first) best = { name, first, raw };
   }
   if (!best) throw new Error('ALADIN-HR: datoteke nisu dostupne');
-  // 2 km grid: every 2nd point (~4 km) keeps the package light for the iPad – the model still runs at 2 km
-  const msgs = []; for (const m of best.raw) { const c = cropMsg(m, BBOX, 20000); if (c) msgs.push(c); }
+  // 7.4.2: the full 2 km grid (until 7.4.1 every 2nd point, ~4 km, to keep the package light)
+  const msgs = []; for (const m of best.raw) { const c = cropMsg(m, BBOX); if (c) msgs.push(c); }
   const all = msgs.filter(m => m.valid >= t0 - H);
   const f = gribToField(all.length ? all : msgs, null, 'dir_aladin');
   f.run = { runInit: best.first };

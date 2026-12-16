@@ -13,11 +13,15 @@ async function run(label, o) {
   await p.addInitScript(() => { localStorage.setItem('ctw.intro', 'off'); localStorage.setItem('ctw.settings', JSON.stringify({ mode: 'race', source: 'cloud', boatId: 'leeloo-dh' })); });
   await p.goto(base + 'index.html');
   await p.waitForFunction(() => window.ctw && window.ctw.state.set && window.ctw.state.set.source === 'cloud', null, { timeout: 180000 });
+  await p.waitForTimeout(2000);
+  await p.evaluate(() => window.ctw.fn.openSheet('analysis')); await p.waitForTimeout(2500);
+  const bm = await p.$('#btnMoja'); if (bm) await bm.click();
   await p.waitForFunction(() => window.ctw.state.set.fields.moja, null, { timeout: 120000 }).catch(() => {});
+  const t0 = Date.now(); await p.evaluate(() => window.ctw.fn.dbg && 0); console.log(label, 'MOJA za', ((Date.now() - t0) / 1000).toFixed(1), 's');
   await p.waitForTimeout(1500);
   const r = await p.evaluate(async () => {
     const { sample } = await import('./js/field.js'); const s = window.ctw.state.set, f = s.fields.moja, o = window.ctw.state.obs;
-    if (!f) return { none: true, why: document.body.innerText.match(/MOJA[^\n]{0,120}/g) };
+    if (!f) return { none: true, toast: (document.querySelector('#toast') || {}).textContent, obs: !!o };
     const t = o.created * 1000 + 3 * 3600000, q = [], byZ = {};
     for (const p of o.places.filter(p => !p.stale && p.wspd != null && p.zone && p.zone !== 'planina')) {
       sample(f, ['u', 'v'], p.lat, p.lon, t, q); if (q[0] !== q[0]) continue;

@@ -10,7 +10,7 @@ async function run(label, o) {
   await ctx.route(/raw\.githubusercontent\.com\/Clockwork-75\/Clock-the-wind\/obs\/obs\.json/, r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(o) }));
   const p = await ctx.newPage();
   p.on('pageerror', e => { if (/Returned response is null|amazonaws/.test(e.message)) return; console.log('PAGE ERROR', e.message); bad++; });
-  await p.addInitScript(() => { localStorage.setItem('ctw.intro', 'off'); localStorage.setItem('ctw.settings', JSON.stringify({ mode: 'race', source: 'cloud', boatId: 'leeloo-dh' })); });
+  await p.addInitScript(() => { localStorage.setItem('ctw.intro', 'off'); localStorage.setItem('ctw.settings', JSON.stringify({ mode: 'race', source: 'cloud', boatId: 'leeloo-dh', cloudUrl: location.origin + '/data/latest.ctw' })); });
   await p.goto(base + 'index.html');
   await p.waitForFunction(() => window.ctw && window.ctw.state.set && window.ctw.state.set.source === 'cloud', null, { timeout: 180000 });
   await p.waitForTimeout(2000);

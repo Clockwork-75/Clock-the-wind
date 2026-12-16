@@ -6,7 +6,7 @@ let bad = 0; const ok = (c, m) => { console.log((c ? 'OK   ' : 'FAIL ') + m); if
 const obs = JSON.parse(fs.readFileSync(OBS, 'utf8'));
 async function run(label, o) {
   const b = await pw.webkit.launch();
-  const ctx = await b.newContext({ ...pw.devices['iPad Pro 11'] });
+  const ctx = await b.newContext({ ...pw.devices['iPad Pro 11'], serviceWorkers: 'block' });
   await ctx.route(/raw\.githubusercontent\.com\/Clockwork-75\/Clock-the-wind\/obs\/obs\.json/, r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(o) }));
   const p = await ctx.newPage();
   p.on('pageerror', e => { if (/Returned response is null|amazonaws/.test(e.message)) return; console.log('PAGE ERROR', e.message); bad++; });
@@ -28,7 +28,7 @@ async function run(label, o) {
       (byZ[p.zone] = byZ[p.zone] || []).push(Math.hypot(q[0], q[1]));
     }
     const mean = a => a && a.length ? +(a.reduce((x, y) => x + y, 0) / a.length).toFixed(1) : null;
-    return { recipe: f.recipe, last: s.models[s.models.length - 1], kn: Object.fromEntries(Object.entries(byZ).map(([z, a]) => [z, mean(a)])), n: Object.fromEntries(Object.entries(byZ).map(([z, a]) => [z, a.length])) };
+    return { hasM2: !!o.moja2, zones: o.places.filter(p => p.zone).length, recipe: f.recipe, last: s.models[s.models.length - 1], kn: Object.fromEntries(Object.entries(byZ).map(([z, a]) => [z, mean(a)])), n: Object.fromEntries(Object.entries(byZ).map(([z, a]) => [z, a.length])) };
   });
   console.log(label, JSON.stringify(r));
   await b.close();

@@ -2107,6 +2107,27 @@ function mojaPressure(ms) {
   }
   return k;
 }
+// MOJA 2.1: the zone of every MOJA grid cell – open sea if there is no land within landKm, otherwise the zone
+// (islands / coast) of the nearest measurement place there; worked out once per grid
+const ZONES = ['more', 'otoci', 'obala'];
+let zoneCache = null;
+function mojaZones(B, d, nx, ny, landKm) {
+  const pl = (state.obs.places || []).filter(p => p.zone === 'otoci' || p.zone === 'obala');
+  const key = [B.s, B.w, d, nx, ny, landKm, pl.length, !!state.landAt].join('|');
+  if (zoneCache && zoneCache.key === key) return zoneCache.z;
+  const z = new Uint8Array(nx * ny), land = state.landAt || (() => false), R = [landKm / 4, landKm / 2, landKm * 3 / 4, landKm];
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    const lat = B.s + j * d, lon = B.w + i * d, kx = 111 * Math.cos(lat * Math.PI / 180);
+    let near = land(lat, lon);
+    for (let ri = 0; ri < R.length && !near; ri++) for (let a = 0; a < 16 && !near; a++) { const t = a * Math.PI / 8; near = land(lat + R[ri] * Math.cos(t) / 111, lon + R[ri] * Math.sin(t) / kx); }
+    if (!near) { z[j * nx + i] = 0; continue; }
+    let best = 1e9, bz = 2;
+    for (const p of pl) { const dk = Math.hypot((p.lat - lat) * 111, (p.lon - lon) * kx); if (dk < best) { best = dk; bz = p.zone === 'otoci' ? 1 : 2; } }
+    z[j * nx + i] = bz;
+  }
+  zoneCache = { key, z };
+  return z;
+}
 function buildMoja() {
   const s = state.set, ms = mojaStats(); if (!ms) return null;
   const B = { s: 41.8, n: 45.9, w: 12.2, e: 19.8 }, d = 0.05;
@@ -2118,10 +2139,33 @@ function buildMoja() {
   const q = [];
   ms.st.forEach(r => { r.end = lastTime(r.f) + H1; });
   const pg = mojaPressure(ms);   // the measured pressure pattern against the models' (bura / jugo strength)
+  // MOJA 2.1 (7.4.3): the server learns, per zone (open sea / islands / coast), what each model's wind really is
+  // (measured = a + b · model speed) and how well it does; direction and strength are blended separately
+  const m2 = state.obs.moja2, use2 = !!(m2 && m2.fit && m2.fit['*'] && Object.keys(m2.fit['*']).length >= 2);
+  const zoneG = use2 ? mojaZones(B, d, nx, ny, m2.landKm || 8) : null;
   // weights by lead time: the next 12 h trust the models that are best in the short range, beyond 24 h those best 1–2 days ahead
   const wAt = lead => { const ws = ms.st.map(r => { const m = lead < 12 ? r.maeShort : lead < 24 ? 0.5 * (r.maeShort + r.maeLong) : r.maeLong; return 1 / Math.max(1, m) ** 2; }); const sum = ws.reduce((a, x) => a + x, 0); return ws.map(x => x / sum); };
   let W = ms.st.map(r => r.w), rot = 1;
-  const blend = (lat, lon, t, out) => {
+  const blend2 = (lat, lon, t, out, z) => {
+    const fz = m2.fit[z] || {}, fa = m2.fit['*'];
+    let su = 0, sv = 0, ss = 0, sg = 0, w = 0, wg = 0;
+    for (const r of ms.st) {
+      if (t > r.end) continue;
+      const st = fz[r.id] || fa[r.id]; if (!st) continue;
+      sample(r.f, ['u', 'v', 'gust'], lat, lon, t, q); if (q[0] !== q[0]) continue;
+      const x = Math.hypot(q[0], q[1]), y = Math.max(0, st[0] + st[1] * x);
+      const wr = 1 / Math.max(1, st[2]) ** (m2.pw || 6), wd = 1 / Math.max(15, (m2.dir && m2.dir[r.id]) || 35) ** 2;
+      if (x > 0.3) { su += wd * q[0] / x; sv += wd * q[1] / x; }
+      ss += wr * y; w += wr;
+      if (q[2] === q[2]) { sg += wr * q[2] * (x > 0.5 ? y / x : 1); wg += wr; }
+    }
+    if (!w) { out[0] = out[1] = out[2] = NaN; return out; }
+    const mag = Math.hypot(su, sv), sp = ss / w;
+    out[0] = mag > 1e-6 ? su / mag * sp : 0; out[1] = mag > 1e-6 ? sv / mag * sp : 0; out[2] = wg ? sg / wg : NaN;
+    return out;
+  };
+  const blend = (lat, lon, t, out, z = 'obala') => {
+    if (use2) return blend2(lat, lon, t, out, z);
     let su = 0, sv = 0, ss = 0, sg = 0, w = 0, wg = 0;
     ms.st.forEach((r, ri) => {
       if (t > r.end) return;   // past its own end a model would only repeat its last hour – it drops out of MOJA there
@@ -2140,14 +2184,14 @@ function buildMoja() {
   // what is left between the blend and the measured wind at each place, as a VECTOR (speed and direction)
   const res = [], b = [];
   W = wAt(0); rot = 1;
-  for (const p of ms.pl) { const m = measVec(p); if (!m) continue; blend(p.lat, p.lon, p.t * 1000, b); if (b[0] !== b[0]) continue; res.push({ lat: p.lat, lon: p.lon, du: m.u - b[0], dv: m.v - b[1], g: p.wgust != null ? (p.h === 3 ? U3_10 : 1) * p.wgust - (b[2] === b[2] ? b[2] : 0) : null }); }
+  for (const p of ms.pl) { const m = measVec(p); if (!m) continue; if (use2 && p.zone === 'planina') continue; blend(p.lat, p.lon, p.t * 1000, b, p.zone || 'obala'); if (b[0] !== b[0]) continue; res.push({ lat: p.lat, lon: p.lon, du: m.u - b[0], dv: m.v - b[1], g: p.wgust != null ? (p.h === 3 ? U3_10 : 1) * p.wgust - (b[2] === b[2] ? b[2] : 0) : null }); }
   for (let ti = 0; ti < T; ti++) {
     // the pull towards the measurements fades from the time they were taken (not from now – they can be hours old)
     const t = times[ti], lead = (t - Date.now()) / H1, sinceObs = (t - state.obs.created * 1000) / H1, fade = sinceObs <= 0 ? 1 : Math.exp(-sinceObs / 4);
     W = wAt(Math.max(0, lead)); rot = lead <= 0 ? 1 : Math.max(0.5, 1 - lead / 48);
     for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
       const lat = B.s + j * d, lon = B.w + i * d, o = ti * N + j * nx + i;
-      blend(lat, lon, t, b); if (b[0] !== b[0]) continue;
+      blend(lat, lon, t, b, zoneG ? ZONES[zoneG[j * nx + i]] : 'obala'); if (b[0] !== b[0]) continue;
       let du = 0, dv = 0, dg = 0;
       if (fade > 0.02 && res.length) {   // inverse-distance spread of the vector correction, within ~60 km
         let sw = 0, su = 0, sv = 0, swg = 0, sgg = 0;
@@ -2160,7 +2204,7 @@ function buildMoja() {
     }
   }
   const lastData = Math.min(times[T - 1], Math.max(...ms.st.map(r => r.end - H1)));   // MOJA lasts as long as its longest model
-  const f = { lat0: B.s, lon0: B.w, dlat: d, dlon: d, nx, ny, times, vars: { u, v, gust: g }, validUntil: lastData, model: 'moja', meta: MOJA_META, run: { runInit: Date.now() },
+  const f = { lat0: B.s, lon0: B.w, dlat: d, dlon: d, nx, ny, times, vars: { u, v, gust: g }, validUntil: lastData, model: 'moja', meta: MOJA_META, run: { runInit: Date.now() }, recipe: use2 ? '2.1' : '1',
     weights: ms.st.map(r => ({ id: r.id, w: r.w, mae: r.mae, ratio: r.ratio * (pg[r.id] || 1), dirBias: r.dirBias })) };
   fillTimeGaps(f);
   if (!s.models.includes('moja')) { s.models.push('moja'); if (state.routeModels && !state.routeModels.includes('moja')) state.routeModels.push('moja'); }   // ALADIN stays first; MOJA at the end of the bar – and ticked for routing
@@ -2432,7 +2476,7 @@ function windOfRoute() {
 function viewCheck() {
   const st = state, s = st.set, H = 3600000, L = [];
   L.push(`GPS: ${gps.status()}${gps.fix ? ` ±${Math.round(gps.fix.acc)} m` : ''} · primljeno ${gps.count}, odbačeno ${gps.rejected} · trag ${gps.track.length}`);
-  L.push(`Verzija 7.4.2 · izvor ${s ? s.source || s.quality : '–'} · paket izrađen ${s && s.created ? fmtTime(+s.created) : '–'}`);
+  L.push(`Verzija 7.4.3 · izvor ${s ? s.source || s.quality : '–'} · paket izrađen ${s && s.created ? fmtTime(+s.created) : '–'}`);
   if (!s || !st.wind) { L.push('Nema prognoze na karti'); return L; }
   const f = st.wind, ft = f.times, step = ft.length > 1 ? (ft[1] - ft[0]) / H : 0;
   L.push(`Karta: ${modelById(st.modelId).name} (${st.modelId}) · sloj ${st.layer} · polje je model iz paketa: ${s.fields[st.modelId] === f ? 'da' : 'NE'}`);
@@ -2705,7 +2749,7 @@ function renderSettingsTab() {
     <button id="introPlay" class="btn block">Pokaži animaciju</button>
     <button id="viewCheck" class="btn block">Provjera prikaza</button>
     <div id="viewCheckOut" class="note" style="white-space:pre-line;user-select:text;-webkit-user-select:text"></div>
-    <div class="note">Verzija 7.4.2 · Instaliraj: Safari → Dijeli → „Dodaj na početni zaslon" (iPhone/iPad) ili Safari → Datoteka → „Dodaj u Dock" (Mac).</div>
+    <div class="note">Verzija 7.4.3 · Instaliraj: Safari → Dijeli → „Dodaj na početni zaslon" (iPhone/iPad) ili Safari → Datoteka → „Dodaj u Dock" (Mac).</div>
     <h3>Obriši ClockW modele</h3>
     <div id="cwDelBox">${cwDeleteHtml()}</div>
     <h3>Obriši sve</h3>

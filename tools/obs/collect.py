@@ -100,6 +100,15 @@ REGISTRY = [
     ('a:gruda', 'Gruda (Konavle)', 'station', 42.517, 18.376, [('amp', 'gruda')]),
     ('s:Prevlaka', 'Prevlaka', 'station', 42.393, 18.531, [('amp', 'prevlaka'), ('xml', 'Prevlaka')]),
 ]
+# MOJA 2.1 (7.4.3): every place has a zone – the models' errors differ there (coastal stations are often sheltered,
+# island stations exposed, buoys and lighthouses are the open sea); mountain stations are not used for MOJA
+ISLAND_IDS = {'i:14', 'i:5', 'i:7', 'i:8', 'm:LDSB', 's:Hvar', 's:Komiža', 's:Lastovo', 's:Mali Lošinj', 's:Mali Lošinj - Ćunski',
+              's:Malinska', 's:Rab', 's:Rijeka-aerodrom'}
+MOUNTAIN_IDS = {'a:zavizan', 'a:svjure'}
+def zone_of(pid, kind):
+    if pid in MOUNTAIN_IDS: return 'planina'
+    return 'more' if kind in ('buoy', 'lighthouse') else 'otoci' if pid in ISLAND_IDS else 'obala'
+ZONE = {r[0]: zone_of(r[0], r[2]) for r in REGISTRY}
 AMP_CODES = sorted({k for r in REGISTRY for s, k in r[5] if s == 'amp'})
 METARS = sorted({k for r in REGISTRY for s, k in r[5] if s == 'metar'})
 ARSO = {'koper': 'observationAms_KOPER_KAPET-IJA', 'portoroz': 'observationAms_PORTOROZ_SECOVLJE'}
@@ -419,7 +428,7 @@ for pid, name, kind, lat, lon, feeds in REGISTRY:
     anyt = [t for t in anyt if t]
     anyt += [seen_feed[f'{s_}:{k_}'] for s_, k_ in feeds if f'{s_}:{k_}' in seen_feed]
     if anyt: seen[pid] = max(seen.get(pid, 0), max(anyt))
-    pl = {'id': pid, 'name': name, 'kind': kind, 'lat': lat, 'lon': lon, 'h': 3 if kind == 'buoy' else 10,
+    pl = {'id': pid, 'name': name, 'kind': kind, 'zone': ZONE[pid], 'lat': lat, 'lon': lon, 'h': 3 if kind == 'buoy' else 10,
           'src': [s + ':' + k for s, k in feeds]}
     live = [c for c in cand if now - c[0] <= LIVE[c[1]]]
     if not live:
@@ -533,6 +542,29 @@ def frm(u, v): return (math.degrees(math.atan2(-u, -v)) + 360) % 360
 # score2: hour → model → lead bin → [Σ vector error, Σ speed error, Σ |speed error|, n, Σ direction error, n dir]
 agg2 = hist.setdefault('score2', {})
 verif = load('verif.json', {})
+# MOJA 2.1 learning: day → zone → model → [n, Σ forecast speed, Σ measured speed, Σ fc², Σ fc·meas, Σ vector error] (90 days)
+mos = load('mos.json', {})
+def mos_add(t, pid, mid, fu, fv, m):
+    z = ZONE.get(pid)
+    if not z or z == 'planina' or mid == 'moja': return
+    fs = math.hypot(fu, fv)
+    a = mos.setdefault(dt.datetime.fromtimestamp(t, ZG).strftime('%Y-%m-%d'), {}).setdefault(z, {}).setdefault(mid, [0, 0, 0, 0, 0, 0])
+    a[0] += 1; a[1] += fs; a[2] += m[2]; a[3] += fs * fs; a[4] += fs * m[2]; a[5] += math.hypot(fu - m[0], fv - m[1])
+if not mos:   # first run: learn at once from every stored forecast (up to 4 days) instead of waiting for new ones
+    for created, P_ in sorted(fc.items()):
+        if not P_.get('uv') or 'moja' in P_.get('models', {}): continue
+        t0_ = P_['t0'] // 1000
+        for k in range(len(next(iter(P_['models'].values())))):
+            t = t0_ + k * H; lead = (t * 1000 - int(created)) / 3600000
+            if t > now or lead < 0 or lead >= 73: continue
+            for j, pid in enumerate(P_['places']):
+                if f'{created}|{pid}|{t}' not in done: continue   # only what is already scored – the rest is learned below as it is scored
+                m = measured(pid, t)
+                if m is None: continue
+                for mid, rows in P_['models'].items():
+                    f = rows[k][j]
+                    if f: mos_add(t, pid, mid, f[0], f[1], m)
+    print('MOJA 2.1: početno učenje iz spremljenih prognoza –', sum(x[0] for d in mos.values() for z in d.values() for x in z.values()), 'parova')
 for created, P_ in sorted(fc.items()):
     if not P_.get('uv'): continue          # old packages without direction: not scored
     t0 = P_['t0'] // 1000
@@ -558,6 +590,7 @@ for created, P_ in sorted(fc.items()):
                 # for the analysis (where and when MOJA or a model was right): day → place → lead bin → model → [Σ vector, Σ speed, n]
                 vd = verif.setdefault(dt.datetime.fromtimestamp(t, ZG).strftime('%Y-%m-%d'), {}).setdefault(pid, {}).setdefault(b, {}).setdefault(mid, [0, 0, 0])
                 vd[0] = round(vd[0] + math.hypot(fu - m[0], fv - m[1]), 1); vd[1] = round(vd[1] + fs - m[2], 1); vd[2] += 1
+                mos_add(t, pid, mid, fu, fv, m)
                 if fs >= 5 and m[2] >= 5: c[4] += ang(frm(fu, fv), frm(m[0], m[1])); c[5] += 1
 hist.pop('score', None)
 for t in list(agg2):
@@ -580,6 +613,35 @@ def skill(hours, bins=None):
 SKILL = {'24h': skill(24), '72h': skill(72), '7d': skill(7 * 24), '7d_0-12': skill(7 * 24, ['0-12']), '7d_24-48': skill(7 * 24, ['24-48']),
          '7d_48-72': skill(7 * 24, ['48-72']), '30d': skill(30 * 24), '30d_0-12': skill(30 * 24, ['0-12']), '30d_24-48': skill(30 * 24, ['24-48']),
          '30d_48-72': skill(30 * 24, ['48-72']), '90d': skill(90 * 24)}
+# ---------------- MOJA 2.1: what the models' wind really is, per zone (learned from the last 30 days) ----------------
+# measured speed = a + b · model speed (least squares; b kept in 0.5…1.8), and the model's vector error for its weight
+for d_ in [d_ for d_ in mos if d_ < (dt.datetime.fromtimestamp(now, ZG) - dt.timedelta(days=90)).strftime('%Y-%m-%d')]: del mos[d_]
+for zs in mos.values():
+    for mm in zs.values():
+        for a_ in mm.values(): a_[1:] = [round(x, 1) for x in a_[1:]]
+json.dump(mos, open(os.path.join(OUT, 'mos.json'), 'w'), separators=(',', ':'))
+def moja2_fit(days=30):
+    cut = (dt.datetime.fromtimestamp(now, ZG) - dt.timedelta(days=days)).strftime('%Y-%m-%d')
+    acc = {}
+    for d_, zs in mos.items():
+        if d_ < cut: continue
+        for z, mm in zs.items():
+            for mid, a_ in mm.items():
+                for key in (z, '*'):
+                    x = acc.setdefault(key, {}).setdefault(mid, [0.0] * 6)
+                    for i_ in range(6): x[i_] += a_[i_]
+    fit = {}
+    for z, mm in acc.items():
+        for mid, (n, sx, sy, sxx, sxy, se) in mm.items():
+            if n < 60: continue
+            den = n * sxx - sx * sx
+            b_ = (n * sxy - sx * sy) / den if den > 1e-6 else 1.0
+            b_ = max(0.5, min(1.8, b_)); a_ = (sy - b_ * sx) / n
+            fit.setdefault(z, {})[mid] = [round(a_, 2), round(b_, 3), round(se / n, 2), int(n)]
+    return fit, len([d_ for d_ in mos if d_ >= cut])
+_fit, _days = moja2_fit()
+MOJA2 = {'v': '2.1', 'fit': _fit, 'dir': {r['id']: r['dir'] for r in SKILL['30d'] if r.get('dir')}, 'pw': 6, 'landKm': 8, 'days': _days}
+print('MOJA 2.1 ispravci:', {z: {m: v[:2] for m, v in mm.items()} for z, mm in _fit.items() if z != '*'} or 'još premalo podataka')
 print('Rang modela 24 h (vektorska greška):', ', '.join(f"{r['id']} ±{r['mae']} (smjer ±{r['dir']}°)" for r in SKILL['24h']) or 'još nema dovoljno podataka')
 
 # ---------------- MOJA on the server: the same recipe as in the app, at the measurement places, so it is scored like a model ----------------
@@ -621,7 +683,25 @@ def moja_issue():
     def weights(lead):
         ms = [r['m'][0] if lead < 12 else 0.5 * (r['m'][0] + r['m'][2]) if lead < 24 else r['m'][2] if lead < 48 else r['m'][3] for r in st]
         w = [1 / max(1, m) ** 2 for m in ms]; S = sum(w); return [x / S for x in w]
+    use2 = bool(MOJA2['fit'].get('*'))
+    def blend2(k, j):
+        pid = ids[j]; z = ZONE.get(pid, 'obala'); z = 'obala' if z == 'planina' else z
+        fz, fa = MOJA2['fit'].get(z, {}), MOJA2['fit'].get('*', {})
+        su = sv = ss = ws = 0.0
+        for mid, rows in M.items():
+            if mid == 'moja': continue
+            f = rows[k][j] if k < len(rows) else None; st_ = fz.get(mid) or fa.get(mid)
+            if not f or not st_: continue
+            a_, b_, err = st_[0], st_[1], st_[2]
+            x = math.hypot(*f); y = max(0.0, a_ + b_ * x)
+            w = 1 / max(1.0, err) ** MOJA2['pw']; wd = 1 / max(15, MOJA2['dir'].get(mid, 35)) ** 2
+            if x > 0.3: su += wd * f[0] / x; sv += wd * f[1] / x
+            ss += w * y; ws += w
+        if not ws: return None
+        mag = math.hypot(su, sv); sp = ss / ws
+        return (su / mag * sp, sv / mag * sp) if mag > 1e-6 else (0.0, 0.0)
     def blend(k, j, lead):
+        if use2: return blend2(k, j)
         w = weights(lead); rot = 1 if lead <= 0 else max(0.5, 1 - lead / 48)
         su = sv = ss = W = 0
         for r, wr in zip(st, w):
@@ -658,6 +738,7 @@ def moja_issue():
             row.append([round(b[0] + du, 1), round(b[1] + dv, 1)])
         rows.append(row)
     return {'created': int(now * 1000), 't0': P0['t0'], 'step': P0.get('step', H * 1000), 'places': ids, 'uv': True, 'models': {'moja': rows},
+            'v': '2.1' if use2 else '1',
             'weights': {r['id']: round(w, 3) for r, w in zip(st, weights(0))},
             'recipe': {r['id']: {'w0': round(w, 3), 'w24': round(w24, 3), 'w48': round(w48, 3), 'ratio': round(r['ratio'], 2), 'turn': round(r['bias'])}
                        for r, w, w24, w48 in zip(st, weights(0), weights(30), weights(60))}}
@@ -723,7 +804,7 @@ for pid, name, kind, lat, lon, feeds in REGISTRY:
     if out: series[pid] = dict(sorted(out.items(), key=lambda kv: int(kv[0])))
 
 json.dump(hist, open(os.path.join(OUT, 'history.json'), 'w'), separators=(',', ':'))
-json.dump({'created': int(now), 'places': places, 'signals': signals, 'series': series, 'errors': errors, 'skill': SKILL, 'grads': GRADS,
+json.dump({'created': int(now), 'places': places, 'signals': signals, 'series': series, 'errors': errors, 'skill': SKILL, 'grads': GRADS, 'moja2': MOJA2,
            'note': 'DHMZ izvorni nekontrolirani podaci (plutače i automatske postaje očitane s grafova, plutače vjetar na 3 m); METAR (aerodromi); ARSO (Koper, Portorož); IZOR.'},
           open(os.path.join(OUT, 'obs.json'), 'w'), separators=(',', ':'), ensure_ascii=False)
 print(f'Mjesta: {len(places)} ({len(live_places)} javlja se), signali: {len(signals)}', '|', ' · '.join(s['title'] for s in signals))

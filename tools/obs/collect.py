@@ -109,6 +109,9 @@ def zone_of(pid, kind):
     if pid in MOUNTAIN_IDS: return 'planina'
     return 'more' if kind in ('buoy', 'lighthouse') else 'otoci' if pid in ISLAND_IDS else 'obala'
 ZONE = {r[0]: zone_of(r[0], r[2]) for r in REGISTRY}
+# 7.4.4: models no longer in the cloud package – not scored, not ranked, not in MOJA (ICON-D2 covers only the north,
+# so its score came from the north-only places and looked better than it is)
+EXCLUDE_MODELS = {'dir_icon_d2'}
 AMP_CODES = sorted({k for r in REGISTRY for s, k in r[5] if s == 'amp'})
 METARS = sorted({k for r in REGISTRY for s, k in r[5] if s == 'metar'})
 ARSO = {'koper': 'observationAms_KOPER_KAPET-IJA', 'portoroz': 'observationAms_PORTOROZ_SECOVLJE'}
@@ -546,7 +549,7 @@ verif = load('verif.json', {})
 mos = load('mos.json', {})
 def mos_add(t, pid, mid, fu, fv, m):
     z = ZONE.get(pid)
-    if not z or z == 'planina' or mid == 'moja': return
+    if not z or z == 'planina' or mid == 'moja' or mid in EXCLUDE_MODELS: return
     fs = math.hypot(fu, fv)
     a = mos.setdefault(dt.datetime.fromtimestamp(t, ZG).strftime('%Y-%m-%d'), {}).setdefault(z, {}).setdefault(mid, [0, 0, 0, 0, 0, 0])
     a[0] += 1; a[1] += fs; a[2] += m[2]; a[3] += fs * fs; a[4] += fs * m[2]; a[5] += math.hypot(fu - m[0], fv - m[1])
@@ -582,6 +585,7 @@ for created, P_ in sorted(fc.items()):
             if m is None: continue
             done.add(key)
             for mid, rows in P_['models'].items():
+                if mid in EXCLUDE_MODELS: continue
                 f = rows[k][j]
                 if not f: continue
                 fu, fv = f; fs = math.hypot(fu, fv)
@@ -607,7 +611,7 @@ def skill(hours, bins=None):
                 for i_ in range(6): x[i_] += c[i_]
     out = []
     for m, (sv, se, sa, n, sd, nd) in tot.items():
-        if n < 20: continue
+        if n < 20 or m in EXCLUDE_MODELS: continue
         out.append({'id': m, 'mae': round(sv / n, 2), 'spd': round(sa / n, 2), 'bias': round(se / n, 2), 'dir': round(sd / nd) if nd >= 10 else None, 'n': n})
     return sorted(out, key=lambda r: r['mae'])   # ranked by the vector error: speed and direction together
 SKILL = {'24h': skill(24), '72h': skill(72), '7d': skill(7 * 24), '7d_0-12': skill(7 * 24, ['0-12']), '7d_24-48': skill(7 * 24, ['24-48']),
@@ -627,6 +631,7 @@ def moja2_fit(days=30):
         if d_ < cut: continue
         for z, mm in zs.items():
             for mid, a_ in mm.items():
+                if mid in EXCLUDE_MODELS: continue
                 for key in (z, '*'):
                     x = acc.setdefault(key, {}).setdefault(mid, [0.0] * 6)
                     for i_ in range(6): x[i_] += a_[i_]
@@ -665,7 +670,7 @@ def moja_issue():
     sk = lambda key, mid: next((r['mae'] for r in SKILL.get(key, []) if r['id'] == mid and r['n'] >= 40), None)
     st = []
     for mid, rows in M.items():
-        if mid == 'moja': continue
+        if mid == 'moja' or mid in EXCLUDE_MODELS: continue
         n = ve = sm = sx = ds = dc = nd = 0
         for j, pid in enumerate(ids):
             m = meas.get(pid); f = rows[k_now][j]
@@ -689,7 +694,7 @@ def moja_issue():
         fz, fa = MOJA2['fit'].get(z, {}), MOJA2['fit'].get('*', {})
         su = sv = ss = ws = 0.0
         for mid, rows in M.items():
-            if mid == 'moja': continue
+            if mid == 'moja' or mid in EXCLUDE_MODELS: continue
             f = rows[k][j] if k < len(rows) else None; st_ = fz.get(mid) or fa.get(mid)
             if not f or not st_: continue
             a_, b_, err = st_[0], st_[1], st_[2]

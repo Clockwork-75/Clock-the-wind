@@ -28,7 +28,7 @@ async function run(label, o) {
       (byZ[p.zone] = byZ[p.zone] || []).push(Math.hypot(q[0], q[1]));
     }
     const mean = a => a && a.length ? +(a.reduce((x, y) => x + y, 0) / a.length).toFixed(1) : null;
-    return { hasM2: !!o.moja2, zones: o.places.filter(p => p.zone).length, recipe: f.recipe, last: s.models[s.models.length - 1], kn: Object.fromEntries(Object.entries(byZ).map(([z, a]) => [z, mean(a)])), n: Object.fromEntries(Object.entries(byZ).map(([z, a]) => [z, a.length])) };
+    return { d2: s.models.includes('dir_icon_d2'), chipsD2: !!document.querySelector('#modelChips .chip[data-model=dir_icon_d2]'), hasM2: !!o.moja2, zones: o.places.filter(p => p.zone).length, recipe: f.recipe, last: s.models[s.models.length - 1], kn: Object.fromEntries(Object.entries(byZ).map(([z, a]) => [z, mean(a)])), n: Object.fromEntries(Object.entries(byZ).map(([z, a]) => [z, a.length])) };
   });
   console.log(label, JSON.stringify(r));
   await b.close();
@@ -41,6 +41,9 @@ async function run(label, o) {
   ok(m2.fit && m2.fit['*'] && Object.keys(m2.fit['*']).length >= 3, 'server je naučio ispravke (' + Object.keys((m2.fit || {})['*'] || {}).length + ' modela)');
   const a = await run('MOJA 2.1', obs);
   ok(a.recipe === '2.1', 'aplikacija koristi recept 2.1');
+  ok(!a.d2 && !a.chipsD2, 'ICON-D2 nije u prognozi ni u traci modela');
+  ok(!Object.values(obs.skill || {}).some(l => l.some(r => r.id === 'dir_icon_d2')), 'ICON-D2 nije u statistici točnosti');
+  ok(!Object.values((obs.moja2 || {}).fit || {}).some(z => z.dir_icon_d2), 'ICON-D2 nije u ispravcima MOJA 2.1');
   ok(a.last === 'moja', 'MOJA zadnja u traci');
   ok(a.kn && a.kn.more != null && a.kn.otoci != null && a.kn.obala != null, 'MOJA ima vjetar u sve tri zone');
   const o1 = JSON.parse(JSON.stringify(obs)); delete o1.moja2;

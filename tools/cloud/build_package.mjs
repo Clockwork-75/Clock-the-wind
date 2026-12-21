@@ -195,7 +195,7 @@ async function aladinPrevious() {
 // ---------------- build ----------------
 const fields = {}, errors = [];
 const times = []; for (let t = t0; t <= t1; t += H) times.push(t);
-for (const [name, job] of [['ICON-D2', () => dwd('d2')], ['ICON-EU', () => dwd('eu')], ['ALADIN', aladin], ['C-LAEF', claef], ['ARPEGE', arpege], ['ECMWF', ecmwf], ['GFS', gfs]].filter(([n]) => !process.env.CTW_ONLY || process.env.CTW_ONLY.split(',').includes(n))) {
+for (const [name, job] of [['ICON-EU', () => dwd('eu')], ['ALADIN', aladin], ['C-LAEF', claef], ['ARPEGE', arpege], ['ECMWF', ecmwf], ['GFS', gfs]].filter(([n]) => !process.env.CTW_ONLY || process.env.CTW_ONLY.split(',').includes(n))) {
   try { const f = await job(); fields[f.model] = f; }
   catch (e) {
     errors.push(`${name}: ${e.message}`); log('!!', name, e.message);
@@ -215,7 +215,9 @@ try {
   catch (e2) { errors.push('valovi/struje: ' + e2.message); }
 }
 if (!fields.marine) fields.marine = { lat0: BBOX.s, lon0: BBOX.w, dlat: 1, dlon: 1, nx: 1, ny: 1, times, vars: { wave: new Float32Array(times.length).fill(NaN), waveDir: new Float32Array(times.length).fill(NaN), wavePer: new Float32Array(times.length).fill(NaN), cu: new Float32Array(times.length).fill(NaN), cv: new Float32Array(times.length).fill(NaN) } };
-const order = ['dir_aladin', 'dir_claef', 'italia_meteo_arpae_icon_2i', 'dir_icon_d2', 'dir_icon_eu', 'dir_arpege', 'dir_ecmwf', 'dir_gfs'];
+// 7.4.4: ICON-D2 is no longer in the cloud package – it covers only the north (to ~43.4° N, nothing south of Zlarin),
+// C-LAEF 1 km covers the same area better, and its score was flattered by the north-only places
+const order = ['dir_aladin', 'dir_claef', 'italia_meteo_arpae_icon_2i', 'dir_icon_eu', 'dir_arpege', 'dir_ecmwf', 'dir_gfs'];
 const models = order.filter(id => fields[id]);
 if (!models.length) { console.error('Nijedan model – paket se ne zapisuje', errors); process.exit(1); }
 const set = { id: 'cloud-' + Date.now(), created: Date.now(), bbox: BBOX, quality: 'cloud', source: 'cloud', mode: 'forecast', window: { t0, t1 }, models, empty: [], errors, times, fields };

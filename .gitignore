@@ -4,3 +4,5 @@ __pycache__/
 !/rsh/data/
 /rsh/data/models/
 /rsh/data/latest.json
+# relief bundles: made at every publication (tools/pack_relief.py)
+/data/relief/paket*

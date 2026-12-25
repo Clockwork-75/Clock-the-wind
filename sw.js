@@ -1,5 +1,5 @@
 // Clock the Wind service worker: app shell offline + cache-as-you-go map tiles.
-const SHELL = 'ctw-shell-v99';
+const SHELL = 'ctw-shell-v100';
 const TILES = 'ctw-tiles-v2';   // v2: old cache may hold CARTO "API key required" tiles
 const ASSETS = [
   './', 'index.html', 'css/app.css', 'manifest.webmanifest',
@@ -12,16 +12,27 @@ const ASSETS = [
 // relief pictures (the finest level r10 is kept as it is seen): kept apart from the shell, so a new version does not download them again; the app works without them
 const RELIEF = 'ctw-relief-v2', RELIEF_IDX = 'data/relief/index.json';
 const fetchRelief = async () => {
-  const c = await caches.open(RELIEF); if (!(await c.match(RELIEF_IDX))) await c.add(RELIEF_IDX);
-  const x = await (await c.match(RELIEF_IDX)).json();
-  const lev = (p, l) => l.map(t => `${p}_${t[0]}_${t[1]}`), left = [];
-  for (const n of ['eu', 'ad', ...lev('s8', x.sea), ...lev('r8', x.tiles[8]), ...lev('r9', x.tiles[9]), ...lev('r6', x.tiles[6])]) if (!(await c.match(`data/relief/${n}.webp`))) left.push(`data/relief/${n}.webp`);
-  const next = async () => { while (left.length) { const u = left.shift(); try { await c.add(u); } catch { return; } } };   // no signal: the rest another time
-  await Promise.all([next(), next(), next(), next()]);
+  const c = await caches.open(RELIEF), have = new Set((await c.keys()).map(r => new URL(r.url).pathname.split('/').pop())), get = async u => { const r = await fetch('data/relief/' + u, { cache: 'no-cache' }); if (!r.ok) throw new Error('HTTP ' + r.status); return r; };
+  if (!have.has('index.json')) await c.put(RELIEF_IDX, await get('index.json'));
+  for (const [file, L] of await (await get('paket.json')).json()) {   // a few bundles instead of 145 files: GitHub limits the requests from one network
+    if (L.every(([n]) => have.has(n + '.webp'))) continue;
+    const b = await (await get(file)).blob(); let at = 0;
+    for (const [n, size] of L) { if (!have.has(n + '.webp')) await c.put(`data/relief/${n}.webp`, new Response(b.slice(at, at + size, 'image/webp'), { headers: { 'Content-Type': 'image/webp' } })); at += size; }
+  }
 };
 self.addEventListener('message', e => { if (e.data === 'relief') e.waitUntil(fetchRelief().catch(() => {})); });
+// The app's own files are taken once per version and then opened from the device: at once, without signal, and without ~40 questions
+// to the server at every start (GitHub Pages answers "Rate limit exceeded" to a network that asks too much).
+// EVERY change of any of these files needs a new number in SHELL – that is what brings it to the devices.
+// './?v=…' goes past copies kept on the way; a half-finished download continues where it stopped.
+const OWN = new Set(ASSETS.map(a => new URL(a, self.location).pathname)), FRESH = /\/data\/(fleet|record)\.json$/;
+const plain = async r => new Response(await r.blob(), { headers: { 'Content-Type': r.headers.get('Content-Type') || 'application/octet-stream' } });
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(SHELL).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(SHELL).then(async c => {
+    const left = []; for (const a of ASSETS) if (!(await c.match(a))) left.push(a);
+    const next = async () => { while (left.length) { const a = left.shift(), r = await fetch(a + '?v=' + SHELL, { cache: 'no-store' }); if (!r.ok) throw new Error(a + ' HTTP ' + r.status); await c.put(a, await plain(r)); } };
+    await Promise.all([next(), next(), next(), next(), next(), next()]);
+  }).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => (k.startsWith('ctw-shell') && k !== SHELL) || (k.startsWith('ctw-tiles') && k !== TILES)).map(k => caches.delete(k)))).then(() => self.clients.claim()));
@@ -46,11 +57,14 @@ self.addEventListener('fetch', e => {
     e.respondWith(caches.open(RELIEF).then(async c => (await c.match(e.request)) || fetch(e.request).then(r => { if (r.ok) c.put(e.request, r.clone()); return r; })));
     return;
   }
-  // app shell: network first (fresh updates when online), fallback to cache
-  // 'no-cache' = always ask the server whether the file changed (a cheap check), so a new version shows on the next start
-  // instead of after the browser's 10-minute cache
-  e.respondWith(fetch(e.request, { cache: 'no-cache' }).then(r => {
-    if (r.ok && new URL(url).origin === location.origin) caches.open(SHELL).then(c => c.put(e.request, r.clone()));
-    return r;
-  }).catch(() => caches.match(e.request, { ignoreSearch: true })));
+  // app shell: from the device; anything else of ours: network first. An error of the server (too many requests, outage) never
+  // replaces a copy we have – the app must open on the water and in the middle of a race
+  e.respondWith((async () => {
+    const u = new URL(url), own = u.origin === location.origin, c = await caches.open(SHELL), hit = await c.match(e.request, { ignoreSearch: true });
+    if (hit && own && OWN.has(u.pathname) && !FRESH.test(u.pathname)) return hit;
+    const kept = async () => hit || await caches.match(e.request, { ignoreSearch: true }) || (e.request.mode === 'navigate' && own ? c.match('./') : undefined);
+    let r; try { r = await fetch(e.request, { cache: 'no-cache' }); } catch (x) { const k = await kept(); if (k) return k; throw x; }
+    if (r.ok) { if (own) c.put(e.request, r.clone()).catch(() => {}); return r; }
+    return r.status === 429 || r.status >= 500 ? await kept() || r : r;
+  })());
 });

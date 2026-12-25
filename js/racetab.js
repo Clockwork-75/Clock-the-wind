@@ -223,7 +223,7 @@ export function initRace(A) {
     const lv = e.querySelector('[data-live]'); if (lv) lv.onclick = () => { stop(); seek(null); }; const pl = e.querySelector('[data-play]'); if (pl) pl.onclick = play;
     if (R.view === 'cmp') drawCharts();
   }
-  const timeTxt = () => `${fmtTime(T())} · ${dur(T() - R.race.start)} od starta${R.t == null && R.race.id === 199 ? ' · uživo' : ''}`;
+  const timeTxt = () => `${fmtTime(T())} · ${dur(T() - R.race.start)} od starta${R.t == null && R.race.id === 199 ? ' · uživo' : ''}${R.race.id !== 199 ? ' · vjetar na karti je današnja prognoza, ne tadašnji' : ''}`;
   async function seek(t) { R.t = t != null && t >= end() - 600000 ? null : t; if (state.set && t != null && t >= state.set.times[0] && t <= state.set.times[state.set.times.length - 1]) A.setTime(t); await load(); }
   const stop = () => { playing = null; };
   async function play() {      // the race again, half an hour a step

@@ -3,7 +3,7 @@ name: RSH ispitivanje
 on:
   push:
     branches: ['claude/**']
-    paths: ['tools/diag/rsh_ci.sh']
+    paths: ['tools/diag/rsh_*', 'tools/rsh/**']
   workflow_dispatch:
 permissions:
   contents: read

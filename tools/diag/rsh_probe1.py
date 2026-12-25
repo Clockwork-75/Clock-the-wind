@@ -19,3 +19,4 @@ for yr in (2026, 2025):
             k = m.start() // 300
             if k in seen: continue
             seen.add(k); print('    @', m.start(), t[max(0, m.start() - 160):m.end() + 260].replace('\n', ' '))
+# 3

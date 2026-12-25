@@ -23,3 +23,4 @@ body { --rsh: #ffd400; }
 #accWarn .b { display: flex; gap: 6px; margin-top: 7px; } #accWarn .b button { flex: 1; min-height: 34px; border: 1px solid rgba(255,255,255,.18); background: rgba(255,255,255,.08); color: inherit; border-radius: 9px; font: 600 12.5px system-ui; }
 @media (max-width: 700px) { #accWarn { bottom: auto; top: calc(116px + var(--sat)); right: calc(66px + var(--sar)); max-width: none; } }
 #tab-acc .note > small { display: block; }
+.rshline { position: absolute; transform: translate(-50%,-50%); width: 20px; height: 20px; border-radius: 50%; background: #ffd400; color: #07111f; border: 1.5px solid #07111f; font: 700 12px/17px -apple-system, system-ui; text-align: center; }

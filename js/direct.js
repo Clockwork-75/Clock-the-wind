@@ -393,7 +393,8 @@ export async function fetchCloudModels(cloudUrl, ids, native, progress = () => {
   const mb = index.models.filter(m => want.includes(m.id)).reduce((a, m) => a + m.mb, 0);
   progress(null, `Preuzimam iz oblaka: ${want.filter(id => id !== 'marine').length} modela, ~${mb.toFixed(0)} MB…`);
   let done = 0;
-  const parts = await Promise.all(want.map(async id => { const part = await fetchGz(base + 'models/' + id + '.ctw', native, buf => { if (!isPackage(buf)) throw new Error('neispravan paket'); return importPackage(buf); }); progress(++done / want.length, null); return part; }));
+  // one refused file (GitHub's limit) must not cost the whole package: it is then read from the copy next to the app
+  const parts = await Promise.all(want.map(async id => { const get = b => fetchGz(b + 'models/' + id + '.ctw', native, buf => { if (!isPackage(buf)) throw new Error('neispravan paket'); return importPackage(buf); }), part = await get(base).catch(e => { if (!RSH || base !== RSH_DATA) throw e; return get(new URL('data/', location.href.replace(/[^/]*$/, '')).href); }); progress(++done / want.length, null); return part; }));
   const set = { ...parts[0], fields: {}, models: [] };
   for (const p of parts) { Object.assign(set.fields, p.fields); for (const id of p.models) if (!set.models.includes(id)) set.models.push(id); }
   set.models = have.filter(id => set.models.includes(id));

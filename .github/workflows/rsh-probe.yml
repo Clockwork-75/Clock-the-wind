@@ -1,0 +1,16 @@
+# Clock the RSH – quick checks of data sources; runs only for the working branch when the probe script changes
+name: RSH ispitivanje
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['tools/diag/rsh_ci.sh']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash tools/diag/rsh_ci.sh

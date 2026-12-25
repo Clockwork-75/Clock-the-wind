@@ -195,6 +195,7 @@ const fmtTime = (t, withDay = true) => {
   const dayIdx = new Date(d.toLocaleString('en-US', { timeZone: TZ })).getDay();
   return (withDay ? `${DAYS[dayIdx]} ${g('day')}.${g('month')}. ` : '') + `${g('hour')}:${g('minute')}`;
 };
+const fmtEta = t => RSH ? fmtTime(t).replace(/^(\S+) \S+ /, '$1 ') : fmtTime(t, false);   // days at sea: the day belongs to the arrival ("ned 22:45")
 // a date that may be long ago ("ne javlja se od 24.06. 08:00"; the year only when it is not this year)
 const fmtDate = t => { const p = new Intl.DateTimeFormat('hr-HR', { timeZone: TZ, day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date(t)); const g = k => (p.find(x => x.type === k) || {}).value; return `${g('day')}.${g('month')}.${g('year') !== String(new Date().getFullYear()) ? g('year') + '.' : ''} ${g('hour')}:${g('minute')}`; };
 // model run time, shown in local (Croatian) time like every other time in the app – e.g. the 00z run is "09.11. 01h"
@@ -2016,8 +2017,9 @@ function drawObs() {
     ${rank.length ? `<div class="or"><small>Najbliže mjerenjima sada (cijeli vjetar: snaga + smjer):</small> ${rank.map((r, i) => `<span class="${i ? '' : 'best'}"><i style="background:${mcol(r.id)}"></i>${modelById(r.id).name} ±${r.mae.toFixed(1)} kn${r.dir != null ? ` · ${Math.round(r.dir)}°` : ''}</span>`).join('')}</div>` : ''}
     ${[['24h', 'Zadnja 24 h'], ['7d', 'Zadnjih 7 dana']].map(([k, l]) => { const r = ((o.skill || {})[k] || []).filter(x => modelById(x.id)); return r.length ? `<div class="or"><small>${l}:</small> ${r.slice(0, 4).map((x, i) => `<span class="${i ? '' : 'best'}"><i style="background:${mcol(x.id)}"></i>${modelById(x.id).name} ±${x.mae.toFixed(1)}${x.dir != null ? ` · ${x.dir}°` : ''}</span>`).join('')}</div>` : ''; }).join('')}
     ${sig.map(x => `<div class="os ${x.level}">⚠ <b>${x.title}</b><br><small>${x.text}</small></div>`).join('') || '<div class="os none"><small>Nema posebnih signala u mreži mjerenja.</small></div>'}`;
-  card.classList.remove('hidden');
-  card.querySelector('.x').onclick = () => card.classList.add('hidden');
+  if (RSH && state.obsCardOff == null) state.obsCardOff = innerWidth <= 700;   // phone: the card would cover half the course – only the marks until „+ Sada” is tapped
+  card.classList.toggle('hidden', !!(RSH && state.obsCardOff));
+  card.querySelector('.x').onclick = () => { state.obsCardOff = true; card.classList.add('hidden'); };
 }
 map.on('zoomend', () => { if (state.ovObs) drawObs(); });
 const speedColor = kn => { const L = LAYERS.wind.scale, i = L.idx(kn) * 4, c = L.lut; return `rgb(${c[i]},${c[i + 1]},${c[i + 2]})`; };
@@ -2075,6 +2077,7 @@ function freshMoja() {
   renderChips(); if ($('.tabs [data-tab=routing].on')) renderRoutingTab();
 }
 $('#ovObs').onclick = async () => {
+  if (RSH) { if (state.ovObs && state.obsCardOff && !state.mojaOff) { state.obsCardOff = false; drawObs(); return; } state.obsCardOff = false; }
   // MOJA hidden with ✕ while '+ Sada' is on: this press makes a new MOJA (the measurements stay on)
   if (state.ovObs && state.mojaOff) { await loadObs(true); freshMoja(); drawObs(); return; }
   state.ovObs = settings.ovObs = !state.ovObs; saveSettings(); syncToggles();
@@ -2435,7 +2438,7 @@ function drawRoutes() {
     if (best && entries.length > 1) {
       const p = r.track[Math.floor(r.track.length * 0.42)];
       L.marker([p.lat, p.lon], { pane: 'routes', interactive: false, icon: L.divIcon({ className: 'idealtag', iconSize: [0, 0],
-        html: `<div><span class="dot" style="background:${col}"></span>★ NAJBRŽA · ${modelById(id).name} <span class="w">· cilj</span> ${fmtTime(r.eta, false)}</div>` }) }).addTo(routeLayer);
+        html: `<div><span class="dot" style="background:${col}"></span>★ NAJBRŽA · ${modelById(id).name} <span class="w">· cilj</span> ${fmtEta(r.eta)}</div>` }) }).addTo(routeLayer);
     }
   }
   if (rp.on || drawRoutes.followWind) { drawRoutes.followWind = false; windOfRoute(); }
@@ -2463,7 +2466,7 @@ function updateBoats(popup = true) {
     el.querySelector('svg').style.transform = `translate(-14px,-14px) rotate(${p.hdg || 0}deg)`;
     const done = state.time >= r.eta;
     const lbl = el.querySelector('.boatlbl');
-    lbl.textContent = done ? `${modelById(id).name} 🏁 ${fmtTime(r.eta, false)}` : `${modelById(id).name} ${p.bsp ? p.bsp.toFixed(1) + ' kn' : ''}`;
+    lbl.textContent = done ? `${modelById(id).name} 🏁 ${fmtEta(r.eta)}` : `${modelById(id).name} ${p.bsp ? p.bsp.toFixed(1) + ' kn' : ''}`;
     lbl.style.display = id === state.selected || (n <= 4 && innerWidth > 700) ? '' : 'none';   // phone: only the selected boat is labelled
   }
   if (popup && boatPopup && boatPopup.isOpen()) showBoatInfo(boatPopup._ctwId, true);
@@ -2475,7 +2478,7 @@ function showBoatInfo(id, refresh = false) {
   const r = state.routes[id]; if (!r || !r.ok) return;
   const p = routeAt(r, state.time), m = modelById(id), done = state.time >= r.eta;
   const html = `<div class="bi"><div class="bih"><span class="dot" style="background:${mcol(m.id)}"></span><b>${m.name}</b>${id === idealId() ? ' ★' : ''}${id === realId() ? ' ◉' : ''}<span class="bit">${fmtTime(state.time, false)}</span></div>
-    ${done ? `<div>🏁 U cilju ${fmtTime(r.eta, false)}</div>` : `<div class="big"><span>Vjetar <b>${Math.round(p.twd)}° · ${p.tws.toFixed(1)} kn</b></span><span>Kurs <b>${Math.round(p.hdg)}°</b></span>
+    ${done ? `<div>🏁 U cilju ${fmtEta(r.eta)}</div>` : `<div class="big"><span>Vjetar <b>${Math.round(p.twd)}° · ${p.tws.toFixed(1)} kn</b></span><span>Kurs <b>${Math.round(p.hdg)}°</b></span>
     <span>Brzina <b>${p.bsp.toFixed(1)} kn</b></span><span>TWA <b>${Math.round(Math.abs(p.twa))}° ${tackTag(p.twa)}</b></span></div><div class="bis"><span class="dot" style="background:${p.sailColor}"></span>${p.sail}</div>`}</div>`;
   if (refresh) { boatPopup.setLatLng([p.lat, p.lon]).setContent(html); return; }
   if (boatPopup) map.closePopup(boatPopup);
@@ -2623,7 +2626,7 @@ function updateReplayRank() {
   const vis = Object.keys(boatMarkers);
   const o = okRoutes().filter(r => vis.includes(r.model));
   const best = okRoutes()[0];
-  const html = o.slice(0, 4).map((r, i) => `<span class="rk ${r === best ? 'best' : ''} ${state.time >= r.eta ? 'done' : ''}" data-id="${r.model}"><i style="background:${mcol(r.model)}"></i>${r === best ? '★ ' : (i + 1) + '. '}${modelById(r.model).name} <em>${r === best ? '<span class="w">cilj </span>' + fmtTime(r.eta, false) : '+' + fmtDur((r.eta - best.eta) / 3600000)}</em>${state.time >= r.eta ? ' 🏁' : ''}</span>`).join('')
+  const html = o.slice(0, 4).map((r, i) => `<span class="rk ${r === best ? 'best' : ''} ${state.time >= r.eta ? 'done' : ''}" data-id="${r.model}"><i style="background:${mcol(r.model)}"></i>${r === best ? '★ ' : (i + 1) + '. '}${modelById(r.model).name} <em>${r === best ? '<span class="w">cilj </span>' + fmtEta(r.eta) : '+' + fmtDur((r.eta - best.eta) / 3600000)}</em>${state.time >= r.eta ? ' 🏁' : ''}</span>`).join('')
     + (o.length > 4 ? `<span class="rk">+${o.length - 4}</span>` : '');
   if (el._html === html) return;   // unchanged: keep the same chips, so a tap during the replay always hits them
   el._html = html; el.innerHTML = html;
@@ -2639,12 +2642,12 @@ function renderCompareTab() {
   const ideal = ok[0], bestEta = ideal ? ideal.eta : 0, rid = realId(), sc = realityScores(), scOf = id => sc.find(x => x.id === id);
   const spread = ok.length > 1 ? (ok[ok.length - 1].eta - ok[0].eta) / 3600000 : 0;
   el.innerHTML = `
-    ${ideal ? `<div class="ideal"><span class="dot" style="background:${mcol(ideal.model)}"></span><div><b>★ Idealna ruta: ${modelById(ideal.model).name}</b><br><small>najbrža od svih modela · ${fmtDur(ideal.stats.hours)} · cilj ${fmtTime(ideal.eta, false)}</small></div></div>` : ''}
-    ${rid && state.routes[rid] && state.routes[rid].ok ? `<div class="ideal real"><span class="dot" style="background:${mcol(rid)}"></span><div><b>◉ Najbliža stvarnosti: ${modelById(rid).name}</b><br><small>${rid === (ideal && ideal.model) ? 'ujedno i najbrža' : `cilj ${fmtTime(state.routes[rid].eta, false)} · +${fmtDur((state.routes[rid].eta - bestEta) / 3600000)} za idealnom`} · ${realityChecks().length} provjera</small></div></div>` : ''}
+    ${ideal ? `<div class="ideal"><span class="dot" style="background:${mcol(ideal.model)}"></span><div><b>★ Idealna ruta: ${modelById(ideal.model).name}</b><br><small>najbrža od svih modela · ${fmtDur(ideal.stats.hours)} · cilj ${fmtEta(ideal.eta)}</small></div></div>` : ''}
+    ${rid && state.routes[rid] && state.routes[rid].ok ? `<div class="ideal real"><span class="dot" style="background:${mcol(rid)}"></span><div><b>◉ Najbliža stvarnosti: ${modelById(rid).name}</b><br><small>${rid === (ideal && ideal.model) ? 'ujedno i najbrža' : `cilj ${fmtEta(state.routes[rid].eta)} · +${fmtDur((state.routes[rid].eta - bestEta) / 3600000)} za idealnom`} · ${realityChecks().length} provjera</small></div></div>` : ''}
     ${ok.length > 1 ? `<div class="seg"><button data-rv="all" class="${settings.routeView !== 'one' ? 'on' : ''}">Sve rute</button><button data-rv="one" class="${settings.routeView === 'one' ? 'on' : ''}">Samo odabrana</button></div>` : ''}
     <table class="cmp"><tr><th>Model</th><th>Cilj</th><th>Zaostatak</th>${sc.length ? '<th>Stvarnost</th>' : ''}<th>Odstup.</th><th>nm</th><th>Ø kn</th><th>T/G</th></tr>
     ${ok.map(r => { const m = modelById(r.model), s = r.stats, d = deviation(r, ideal); return `<tr data-id="${r.model}" class="${r.model === state.selected ? 'sel' : ''}">
-      <td><span class="dot" style="background:${mcol(m.id)}"></span>${r === ideal ? '★ ' : ''}${r.model === rid ? '◉ ' : ''}${m.name}${r.overPolar ? ' <span title="Vjetar iznad granice polara" style="color:var(--warn,#f2a03d)">⚠</span>' : ''}</td><td class="${r === ideal ? 'best' : ''}">${fmtTime(r.eta, false)}</td>
+      <td><span class="dot" style="background:${mcol(m.id)}"></span>${r === ideal ? '★ ' : ''}${r.model === rid ? '◉ ' : ''}${m.name}${r.overPolar ? ' <span title="Vjetar iznad granice polara" style="color:var(--warn,#f2a03d)">⚠</span>' : ''}</td><td class="${r === ideal ? 'best' : ''}">${fmtEta(r.eta)}</td>
       <td>${r === ideal ? '<b>idealna</b>' : '+' + fmtDur((r.eta - bestEta) / 3600000)}</td>
       ${sc.length ? (x => `<td>${x ? `${x.wind ? '±' + x.wind.vec.toFixed(1) + ' kn' : '±' + x.speed.pct.toFixed(0) + ' %'}<br><small>${trendTxt(x.trend)}</small>` : '–'}</td>`)(scOf(r.model)) : ''}
       <td>${r === ideal ? '–' : `do ${d.max.toFixed(1)} nm<br><small style="color:var(--muted)">Ø ${d.mean.toFixed(1)}</small>`}</td>

@@ -50,7 +50,7 @@ self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => (k.startsWith('ctw-shell') && k !== SHELL) || (k.startsWith('ctw-tiles') && k !== TILES)).map(k => caches.delete(k)))).then(() => self.clients.claim()));
 });
 // tiles saved for offline: in one database (js/db.js); thousands of separate files in the cache made every start of the app slower. What an
-// earlier version saved in the cache is read from there until the app has moved it
+// earlier version saved in the cache stays there and is read from there
 let tdb;
 const savedTile = async url => {
   const d = await (tdb || (tdb = new Promise((res, rej) => { const r = indexedDB.open(TILES + '-db', 1); r.onupgradeneeded = () => r.result.createObjectStore('t'); r.onsuccess = () => res(r.result); r.onerror = () => { tdb = null; rej(r.error); }; })));
@@ -67,7 +67,10 @@ self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET' || isApi(url) || url.includes('/proxy') || /\.ctw(\?|$)|\.grib2?(\?|$)|[?&]t=\d/.test(url)) return;
   if (new URL(url).pathname.includes('/rsh/')) return;   // Clock the RSH is an app of its own, with its own worker
   if (isTile(url)) {
-    e.respondWith((async () => (await within(savedTile(url), 2500).catch(() => undefined)) || fetch(e.request))());
+    e.respondWith((async () => {   // slow storage: the network may be quicker; without the network the saved tile is waited for
+      const look = savedTile(url).catch(() => undefined), hit = await within(look, 2500).catch(() => undefined); if (hit) return hit;
+      try { return await fetch(e.request); } catch (x) { const late = await within(look, 20000).catch(() => undefined); if (late) return late; throw x; }
+    })());
     return;
   }
   if (url.includes('/data/relief/')) {

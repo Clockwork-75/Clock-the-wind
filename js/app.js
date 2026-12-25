@@ -10,7 +10,7 @@ import { DIRECT, directUsable, nativeAvailable, downloadDirect, exportPackage, i
 import { WeatherLayer, ParticleLayer, ChartLayer, DepthLayer, LAYERS, decodeCoast, decodeWorld, colorFor, ISOBATHS } from './layers.js';
 import { PRESETS, REGATTAS, PLACES } from './courses.js';
 import { speedDirFromUV, distNm, bearing, fmtLatLon, angDiff } from './geo.js';
-import { kv, putTiles, countTiles, moveTiles } from './db.js';
+import { kv, putTiles, countTiles } from './db.js';
 import { playIntro } from './intro.js';
 import { buildClockW, clockwWindow, isClockW, clockwMeta, isDerived } from './ensemble.js';
 import { Gps, GPS } from './gps.js';
@@ -3430,7 +3430,6 @@ addEventListener('online', netStatus); addEventListener('offline', netStatus); n
     navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadCtl && !reloaded && !rp.on && !dlBusy) { reloaded = true; if (window.ctwEnd) ctwEnd('nova verzija'); location.reload(); } });
     navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => { reg.update().catch(() => {}); document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); }); }).catch(e => console.warn('sw', e));
   }
-  setTimeout(() => moveTiles(() => !document.hidden && !dlBusy && !rp.on && !gpsRouting).catch(e => console.warn('pločice', e)), 45000);   // tiles of an earlier version, once
   // model-run watcher: tells you when a newer run is available than the one you raced with
   const watch = async () => { if (state.set && navigator.onLine) { state.newRuns = await checkNewRuns(state.set).catch(() => []); renderChips(); $('#btnRefresh').classList.toggle('badge', state.newRuns.length > 0); } };
   watch(); setInterval(watch, 20 * 60000);

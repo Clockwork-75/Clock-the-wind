@@ -34,14 +34,3 @@ export async function putTiles(list) {   // [[url, ArrayBuffer, type]…]; done 
   const d = await tiles(); return new Promise((res, rej) => { const t = d.transaction('t', 'readwrite'), s = t.objectStore('t'); for (const [u, b, type] of list) s.put({ b, type }, u); t.oncomplete = res; t.onerror = t.onabort = () => rej(t.error || new Error('memorija uređaja je puna')); });
 }
 export async function countTiles() { const d = await tiles(), n = await new Promise((res, rej) => { const q = d.transaction('t').objectStore('t').count(); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); }); return { n, old: 'caches' in window && await caches.has(TILE_CACHE) ? (await (await caches.open(TILE_CACHE)).keys()).length : 0 }; }
-// tiles saved by an earlier version: moved in small batches, quietly; a tile leaves the old place only when it is in the new one
-export async function moveTiles(ok = () => true) {
-  if (!('caches' in window) || !(await caches.has(TILE_CACHE))) return 0;
-  const c = await caches.open(TILE_CACHE), ks = await c.keys(); let n = 0;
-  for (let i = 0; i < ks.length; i += 40) {
-    while (!ok()) await new Promise(r => setTimeout(r, 3000));
-    const part = ks.slice(i, i + 40), L = (await Promise.all(part.map(async k => { const r = await c.match(k); return r && [k.url, await r.arrayBuffer(), r.headers.get('Content-Type') || 'image/png']; }))).filter(Boolean);
-    await putTiles(L); await Promise.all(part.map(k => c.delete(k))); n += L.length; await new Promise(r => setTimeout(r, 60));
-  }
-  if (!(await c.keys()).length) await caches.delete(TILE_CACHE); return n;
-}

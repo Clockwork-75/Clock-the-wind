@@ -1,4 +1,6 @@
 # the wind on the past tracks (cells of a third of a degree the 100-footers sailed through) + the newest races' tracks
+import urllib.request as _u, json as _j
+for _r in (196, 190, 183, 194): _x = _j.load(_u.urlopen(_u.Request(f"https://feeds.cycaracing.com/v2/races/{_r}", headers={"User-Agent": "ClockTheRSH/1.0 (non-commercial)"}), timeout=20)); print("START", _r, _x.get("startDateUtc"), _x.get("name"))
 import json, urllib.request, zlib, base64, time, sys, os
 UA = {'User-Agent': 'ClockTheRSH/1.0 (non-commercial)'}
 def get(u, n=6):

@@ -491,6 +491,11 @@ body.land-detail[data-basemap="offline"] #map, body.land-detail[data-basemap="of
 .obsm.buoy:before{content:"";position:absolute;top:9px;width:14px;height:14px;border-radius:3px;transform:rotate(45deg);background:#ffb000;border:2px solid #0a1426;z-index:-1}
 .obsm.lighthouse:before{content:"";position:absolute;top:8px;width:10px;height:10px;border-radius:50%;background:#fff;border:2px solid #0a1426;z-index:-1}
 .obsm.station:before{content:"";position:absolute;top:9px;width:8px;height:8px;border-radius:50%;background:#9fb3c8;border:1.5px solid #0a1426;z-index:-1}
+.obsm.vol svg{width:20px;height:20px}
+.obsm.vol b{font-size:10px;font-weight:600}
+.obsm.vol:before{background:transparent !important;border-color:#cfe0f2 !important;top:6px}
+.obspop a{color:#0b6fbf}
+#obsCard a{color:#7cc7ff}
 .obsm.stale{opacity:.55}
 .obsm i.calm{display:block;width:12px;height:12px;border-radius:50%;border:2px solid #fff;margin:7px}
 .obsm em{font-style:normal;font-weight:600;color:#9fe3ff}

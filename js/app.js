@@ -1968,7 +1968,8 @@ const OBS_MAX_AGE_H = 12;
 const obsAgeH = () => state.obs ? (Date.now() / 1000 - state.obs.created) / 3600 : Infinity;
 function obsPlaces() {
   const o = state.obs; if (!o || obsAgeH() > OBS_MAX_AGE_H) return [];
-  return o.places.filter(p => !p.stale && p.wspd != null && o.created - p.t < 3 * 3600);
+  // volunteer stations (Crometeo) count only once the server has found their wind believable
+  return o.places.filter(p => !p.stale && p.wspd != null && (!p.vol || p.ok) && o.created - p.t < 3 * 3600);
 }
 // why MOJA cannot be made right now (null = it can)
 function mojaWhyNot() {
@@ -1980,7 +1981,7 @@ function mojaWhyNot() {
 }
 function obsRank() {
   const o = state.obs, s = state.set; if (!o || !s) return [];
-  const pl = obsPlaces();
+  const pl = obsPlaces().filter(p => !p.vol);   // the models are ranked by the official places only
   const res = [];
   for (const id of s.models) {
     if (id === 'moja') continue;   // MOJA is pulled towards these very measurements – not a fair competitor here
@@ -1999,6 +2000,7 @@ function drawObs() {
   const o = state.obs, f = state.wind;
   for (const p of o.places) {
     if (RSH && p.kind === 'station' && map.getZoom() < 7.5) continue;   // the whole course on the screen: only the lighthouses
+    if (p.vol && (p.off || map.getZoom() < 8)) continue;   // volunteer stations: only zoomed in, and only while they answer
     if (p.off) {   // the source does not answer: grey, "ne javlja se od …" in the popup
       L.marker([p.lat, p.lon], { pane: 'routes', icon: L.divIcon({ className: 'obsicon', html: `<div class="obsm ${p.kind} off"><i class="calm"></i><b>–</b></div>`, iconSize: [0, 0] }) })
         .on('click', () => showObs(p)).addTo(obsLayer);
@@ -2007,8 +2009,8 @@ function drawObs() {
     const col = p.stale ? '#8a96a8' : speedColor(p.wspd || 0);
     const err = obsModelErr(p, f);
     const lab = `${p.wspd != null ? Math.round(p.wspd) : '–'}${p.wgust != null ? '/' + Math.round(p.wgust) : ''}`;
-    const showErr = err && err.vec >= 5 && (p.kind !== 'station' || map.getZoom() >= 9);   // the open sea always, coastal stations only zoomed in
-    const html = `<div class="obsm ${p.kind}${p.stale ? ' stale' : ''}">${p.wdir != null ? arrowSvg(p.wdir, col) : '<i class="calm"></i>'}<b>${lab}</b>${p.hs != null ? `<em>${p.hs.toFixed(1)} m</em>` : ''}${showErr ? `<u class="${err.dir != null && err.dir >= 45 ? 'dir' : err.spd > 0 ? 'hi' : 'lo'}">${err.dir != null && err.dir >= 45 ? '↻' + Math.round(err.dir) + '°' : (err.spd > 0 ? '+' : '') + Math.round(err.spd)}</u>` : ''}</div>`;
+    const showErr = err && err.vec >= 5 && !(p.vol && !p.ok) && (p.kind !== 'station' || map.getZoom() >= 9);   // the open sea always, coastal stations only zoomed in
+    const html = `<div class="obsm ${p.kind}${p.vol ? ' vol' : ''}${p.stale ? ' stale' : ''}">${p.wdir != null ? arrowSvg(p.wdir, col) : '<i class="calm"></i>'}<b>${lab}</b>${p.hs != null ? `<em>${p.hs.toFixed(1)} m</em>` : ''}${showErr ? `<u class="${err.dir != null && err.dir >= 45 ? 'dir' : err.spd > 0 ? 'hi' : 'lo'}">${err.dir != null && err.dir >= 45 ? '↻' + Math.round(err.dir) + '°' : (err.spd > 0 ? '+' : '') + Math.round(err.spd)}</u>` : ''}</div>`;
     L.marker([p.lat, p.lon], { pane: 'routes', icon: L.divIcon({ className: 'obsicon', html, iconSize: [0, 0] }) })
       .on('click', () => showObs(p)).addTo(obsLayer);
   }
@@ -2016,7 +2018,7 @@ function drawObs() {
   const rank = obsRank().slice(0, 4);
   const sig = (o.signals || []).slice(0, 5);
   card.innerHTML = `<div class="oh"><b>Sada</b> · izmjereno ${fmtTime(o.created * 1000, false)} <small>(prije ${age} min)</small><button class="x" aria-label="Zatvori">×</button></div>
-    <div class="or"><small>Mjesta: ${o.places.filter(p => !p.off).length} se javlja${o.places.some(p => p.off) ? ` · ${o.places.filter(p => p.off).length} ne javlja se (siva)` : ''}</small></div>
+    <div class="or"><small>Mjesta: ${o.places.filter(p => !p.off && !p.vol).length} se javlja${o.places.some(p => p.off && !p.vol) ? ` · ${o.places.filter(p => p.off && !p.vol).length} ne javlja se (siva)` : ''}${o.places.some(p => p.vol && !p.off) ? `<br>Volonterske postaje <a href="https://crometeo.hr" target="_blank" rel="noopener">Crometeo.hr</a>: ${o.places.filter(p => p.vol && !p.off).length} (${map.getZoom() < 8 ? 'vide se kad približiš kartu' : 'manje strelice'})` : ''}</small></div>
     ${rank.length ? `<div class="or"><small>Najbliže mjerenjima sada (cijeli vjetar: snaga + smjer):</small> ${rank.map((r, i) => `<span class="${i ? '' : 'best'}"><i style="background:${mcol(r.id)}"></i>${modelById(r.id).name} ±${r.mae.toFixed(1)} kn${r.dir != null ? ` · ${Math.round(r.dir)}°` : ''}</span>`).join('')}</div>` : ''}
     ${[['24h', 'Zadnja 24 h'], ['7d', 'Zadnjih 7 dana']].map(([k, l]) => { const r = ((o.skill || {})[k] || []).filter(x => modelById(x.id)); return r.length ? `<div class="or"><small>${l}:</small> ${r.slice(0, 4).map((x, i) => `<span class="${i ? '' : 'best'}"><i style="background:${mcol(x.id)}"></i>${modelById(x.id).name} ±${x.mae.toFixed(1)}${x.dir != null ? ` · ${x.dir}°` : ''}</span>`).join('')}</div>` : ''; }).join('')}
     ${sig.map(x => `<div class="os ${x.level}">⚠ <b>${x.title}</b><br><small>${x.text}</small></div>`).join('') || '<div class="os none"><small>Nema posebnih signala u mreži mjerenja.</small></div>'}`;
@@ -2044,16 +2046,16 @@ function showObs(p) {
   const dirTxt = d => d == null ? '–' : `${['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(d / 45) % 8]} ${Math.round(d)}°`;
   const err = obsModelErr(p, state.wind), mname = modelById(state.modelId).name;
   const row = (l, v) => v == null || v === '' ? '' : `<tr><td>${l}</td><td><b>${v}</b></td></tr>`;
-  const SRC = { amp: RSH ? 'Bureau of Meteorology (Australija)' : 'DHMZ automatska postaja (10 min)', xml: 'DHMZ (satno)', buoy: 'DHMZ plutača', metar: 'METAR (aerodrom)', arso: 'ARSO', izor: 'IZOR (Institut za oceanografiju)' };
+  const SRC = { amp: RSH ? 'Bureau of Meteorology (Australija)' : 'DHMZ automatska postaja (10 min)', xml: 'DHMZ (satno)', buoy: 'DHMZ plutača', metar: 'METAR (aerodrom)', arso: 'ARSO', izor: 'IZOR (Institut za oceanografiju)', cro: 'Crometeo.hr' };
   const srcs = [...new Set((p.src || []).map(x => SRC[x.split(':')[0]] || x))].join(' · ');
-  const kindTxt = p.kind === 'buoy' ? 'plutača DHMZ' : p.kind === 'lighthouse' ? 'svjetionik' : 'postaja';
+  const kindTxt = p.kind === 'buoy' ? 'plutača DHMZ' : p.kind === 'lighthouse' ? 'svjetionik' : p.vol ? 'volonterska postaja' : 'postaja';
   if (p.off) {
     const recent = p.seen && Date.now() / 1000 - p.seen < 3 * 3600;
     const html = `<div class="obspop"><b>${p.name}</b> <small>${kindTxt}</small>
       <p class="warn">${recent ? 'Javlja se, ali trenutno bez podataka o vjetru.' : p.seen ? `Ne javlja se od ${fmtDate(p.seen * 1000)}.` : 'Ne javlja se.'}</p>
       ${p.wspd != null && p.t ? `<small class="muted">Zadnji vjetar: ${Math.round(p.wspd)} kn ${dirTxt(p.wdir)} (${fmtDate(p.t * 1000)})</small><br>` : ''}
       <small class="muted">Izvori: ${srcs}. Aplikacija ih pita pri svakom osvježavanju – čim se jave, mjesto se vraća samo.</small></div>`;
-    L.popup({ maxWidth: 320, className: 'obspopup' }).setLatLng([p.lat, p.lon]).setContent(html).openOn(map);
+    L.popup({ maxWidth: 320, className: 'obspopup', autoPanPaddingTopLeft: [12, innerWidth <= 700 ? 118 : 70], autoPanPaddingBottomRight: [12, 90] }).setLatLng([p.lat, p.lon]).setContent(html).openOn(map);
     return;
   }
   const html = `<div class="obspop"><b>${p.name}</b> <small>${kindTxt} · ${fmtTime(p.t * 1000, false)}${p.stale ? ' · <span class="warn">staro mjerenje</span>' : ''}</small>
@@ -2068,8 +2070,8 @@ function showObs(p) {
     ${sparkline(sr, ['pres'], { title: 'Tlak (hPa)', colors: ['#c9a2ff'], dec: 0, min: 4 })}
     ${p.kind === 'buoy' ? sparkline(sr, ['hs', 'hmax'], { title: 'Valovi (m)', colors: ['#5ab0ff', '#ff5a8a'], zero: true, dec: 1, min: 1 }) : ''}
     ${sparkline(sr, ['tair'], { title: 'Temperatura zraka (°C)', colors: ['#ff8a5a'], dec: 0, min: 2 })}
-    <small class="muted">Izvori: ${srcs}${p.by && (p.src || []).length > 1 ? ` – vjetar sada iz: ${SRC[p.by] || p.by}` : ''}. Izvorni nekontrolirani podaci${p.kind === 'buoy' ? '; plutača očitana s grafa' : !RSH && (p.src || []).some(x => x.startsWith('amp:')) ? '; automatska postaja očitana s grafa' : ''}.</small></div>`;
-  L.popup({ maxWidth: 320, className: 'obspopup' }).setLatLng([p.lat, p.lon]).setContent(html).openOn(map);
+    ${p.vol ? `<small class="muted">Mjerenja: <a href="https://crometeo.hr/station/${p.id.slice(2)}" target="_blank" rel="noopener">Crometeo.hr – stranica postaje</a>. Privatna postaja, neslužbeni podaci. ${p.ok ? 'Vjetar joj se slaže s okolinom, pa pomaže i u izradi MOJE.' : 'Može biti u zavjetrini: zasad se samo prikazuje, a u MOJU ulazi tek kad se višednevnom usporedbom potvrdi.'}</small></div>` : `<small class="muted">Izvori: ${srcs}${p.by && (p.src || []).length > 1 ? ` – vjetar sada iz: ${SRC[p.by] || p.by}` : ''}. Izvorni nekontrolirani podaci${p.kind === 'buoy' ? '; plutača očitana s grafa' : !RSH && (p.src || []).some(x => x.startsWith('amp:')) ? '; automatska postaja očitana s grafa' : ''}.</small></div>`}`;
+  L.popup({ maxWidth: 320, className: 'obspopup', autoPanPaddingTopLeft: [12, innerWidth <= 700 ? 118 : 70], autoPanPaddingBottomRight: [12, 90] }).setLatLng([p.lat, p.lon]).setContent(html).openOn(map);
 }
 // a fresh MOJA, made from the start from the newest measurements (pressing '+ Sada')
 function freshMoja() {
@@ -2160,7 +2162,7 @@ function mojaPressure(ms) {
 const ZONES = ['more', 'otoci', 'obala'];
 let zoneCache = null;
 function mojaZones(B, d, nx, ny, landKm) {
-  const pl = (state.obs.places || []).filter(p => p.zone === 'otoci' || p.zone === 'obala');
+  const pl = (state.obs.places || []).filter(p => !p.vol && (p.zone === 'otoci' || p.zone === 'obala'));
   const key = [B.s, B.w, d, nx, ny, landKm, pl.length, !!state.landAt].join('|');
   if (zoneCache && zoneCache.key === key) return zoneCache.z;
   const z = new Uint8Array(nx * ny), land = state.landAt || (() => false), R = [landKm / 4, landKm / 2, landKm * 3 / 4, landKm];
@@ -2269,7 +2271,7 @@ function pressureHtml() {
   if (!ids.length) return '';
   // pressure level error at the places (hPa) and the measured 3 h tendency against the model's over the same 3 h
   const q = [], lv = {}, td = {};
-  for (const p of o.places.filter(p => p.pres != null && !p.stale)) for (const id of ids) {
+  for (const p of o.places.filter(p => p.pres != null && !p.stale && !p.vol)) for (const id of ids) {
     const f = s.fields[id]; sample(f, ['mslp'], p.lat, p.lon, p.t * 1000, q); const now_ = q[0]; if (now_ !== now_) continue;
     (lv[id] = lv[id] || []).push(now_ - p.pres);
     if (p.dp3 != null && p.t * 1000 - 3 * 3600000 >= f.times[0]) { sample(f, ['mslp'], p.lat, p.lon, p.t * 1000 - 3 * 3600000, q); if (q[0] === q[0]) (td[id] = td[id] || []).push((now_ - q[0]) - p.dp3); }
@@ -2291,7 +2293,7 @@ function humidityHtml() {
   if (!ids.length) return '';
   const q = [], acc = {};
   const add = (id, k, v) => { const a = (acc[id] = acc[id] || {}); (a[k] = a[k] || []).push(v); };
-  for (const p of o.places.filter(p => !p.stale && (p.rh != null || p.tair != null))) for (const id of ids) {
+  for (const p of o.places.filter(p => !p.stale && !p.vol && (p.rh != null || p.tair != null))) for (const id of ids) {
     const f = s.fields[id], t = p.t * 1000, t3 = t - 3 * 3600000, has3 = t3 >= f.times[0];
     if (p.rh != null && f.vars.rh) { sample(f, ['rh'], p.lat, p.lon, t, q); const r = q[0]; if (r === r) { add(id, 'rh', r - p.rh); if (has3 && p.drh3 != null) { sample(f, ['rh'], p.lat, p.lon, t3, q); if (q[0] === q[0]) add(id, 'drh', (r - q[0]) - p.drh3); } } }
     if (p.tair != null && f.vars.t2) { sample(f, ['t2'], p.lat, p.lon, t, q); const x = q[0]; if (x === x) { add(id, 't', x - p.tair); if (p.dT1 != null && t - 3600000 >= f.times[0]) { sample(f, ['t2'], p.lat, p.lon, t - 3600000, q); if (q[0] === q[0]) add(id, 'dt', (x - q[0]) - p.dT1); } } }
@@ -2333,7 +2335,7 @@ function renderAnalysisTab() {
     ${humidityHtml()}
     <h3>Signali iz mreže mjerenja</h3>
     ${(o.signals || []).map(x => `<div class="os ${x.level}">⚠ <b>${x.title}</b><br><small>${x.text}</small></div>`).join('') || '<div class="note">Nema posebnih signala.</div>'}
-    <div class="note">Mjerenja: ${RSH ? 'Bureau of Meteorology (obalne postaje i svjetionici)' : 'DHMZ (plutače očitane s grafova, obalne postaje)'}, zadnje ${fmtTime(o.created * 1000, false)}. Zeleno = model pogađa (greška < 4 kn), žuto = 4–8 kn, crveno = 8+ kn (kriva snaga ili krivi smjer). *MOJA je za sadašnji trenutak povučena prema ovim mjerenjima, pa ovdje nije u rangu – njezina vrijednost je u satima koji dolaze.</div>`;
+    <div class="note">Mjerenja: ${RSH ? 'Bureau of Meteorology (obalne postaje i svjetionici)' : 'DHMZ (plutače očitane s grafova, obalne postaje), IZOR, ARSO, METAR; na karti i volonterske postaje Crometeo.hr'}, zadnje ${fmtTime(o.created * 1000, false)}. Zeleno = model pogađa (greška < 4 kn), žuto = 4–8 kn, crveno = 8+ kn (kriva snaga ili krivi smjer). *MOJA je za sadašnji trenutak povučena prema ovim mjerenjima, pa ovdje nije u rangu – njezina vrijednost je u satima koji dolaze.</div>`;
   const bm = el.querySelector('#btnMoja');
   if (bm) bm.onclick = () => { state.mojaOff = false; bm.disabled = true; bm.textContent = 'Računam…'; setTimeout(() => { const f = buildMoja(); if (f) { selectModel('moja'); toast('MOJA prognoza izračunata – prikazana na karti i dostupna u routingu'); } else toast('MOJA se ne može napraviti: ' + (mojaWhyNot() || 'nepoznat razlog'), 7000); renderAnalysisTab(); }, 30); };
 }
@@ -2524,7 +2526,7 @@ function windOfRoute() {
 function viewCheck() {
   const st = state, s = st.set, H = 3600000, L = [];
   L.push(`GPS: ${gps.status()}${gps.fix ? ` ±${Math.round(gps.fix.acc)} m` : ''} · primljeno ${gps.count}, odbačeno ${gps.rejected} · trag ${gps.track.length}`);
-  L.push(`Verzija 7.4.4 · izvor ${s ? s.source || s.quality : '–'} · paket izrađen ${s && s.created ? fmtTime(+s.created) : '–'}`);
+  L.push(`Verzija 7.5 · izvor ${s ? s.source || s.quality : '–'} · paket izrađen ${s && s.created ? fmtTime(+s.created) : '–'}`);
   if (!s || !st.wind) { L.push('Nema prognoze na karti'); return L; }
   const f = st.wind, ft = f.times, step = ft.length > 1 ? (ft[1] - ft[0]) / H : 0;
   L.push(`Karta: ${modelById(st.modelId).name} (${st.modelId}) · sloj ${st.layer} · polje je model iz paketa: ${s.fields[st.modelId] === f ? 'da' : 'NE'}`);
@@ -2798,7 +2800,7 @@ function renderSettingsTab() {
     <button id="introPlay" class="btn block">Pokaži animaciju</button>
     <button id="viewCheck" class="btn block">Provjera prikaza</button>
     <div id="viewCheckOut" class="note" style="white-space:pre-line;user-select:text;-webkit-user-select:text"></div>
-    <div class="note">${RSH ? "Clock the RSH 1.0" : "Verzija 7.4.4"} · Instaliraj: Safari → Dijeli → „Dodaj na početni zaslon" (iPhone/iPad) ili Safari → Datoteka → „Dodaj u Dock" (Mac).</div>
+    <div class="note">${RSH ? "Clock the RSH 1.0" : "Verzija 7.5"} · Instaliraj: Safari → Dijeli → „Dodaj na početni zaslon" (iPhone/iPad) ili Safari → Datoteka → „Dodaj u Dock" (Mac).</div>
     <h3>Obriši ClockW modele</h3>
     <div id="cwDelBox">${cwDeleteHtml()}</div>
     <h3>Obriši sve</h3>

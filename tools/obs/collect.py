@@ -3,12 +3,13 @@
  · 5 DHMZ meteo-oceanographic buoys (Kvarner, Blitvenica, Viški kanal, Palagruža, Molunat): read back from the
    graphs DHMZ publishes (buoy_read.py) – wind and gusts every 10 min, waves, pressure, air/sea temperature, humidity
  · DHMZ coastal stations, lighthouses and islands (hourly XML): wind, pressure + 3 h tendency, temperature, humidity
+ · volunteer stations of Crometeo.hr by the sea, with their consent (7.5): shown apart, used only once proven
  · signals that often announce the wind before the models do: pressure falls/rises, the bura and jugo pressure
    gradients, sudden temperature drops, humidity rises, a wind spreading along the coast
 
 Output: obs.json (now + last 72 h, for the app) and history.json (7 days, for scoring the models).
 """
-import sys, os, json, math, time, urllib.request, email.utils, datetime as dt, xml.etree.ElementTree as ET
+import sys, os, json, math, time, gzip, urllib.request, urllib.error, email.utils, datetime as dt, xml.etree.ElementTree as ET
 from zoneinfo import ZoneInfo
 sys.path.insert(0, os.path.dirname(__file__))
 import buoy_read as BR
@@ -100,6 +101,14 @@ REGISTRY = [
     ('a:gruda', 'Gruda (Konavle)', 'station', 42.517, 18.376, [('amp', 'gruda')]),
     ('s:Prevlaka', 'Prevlaka', 'station', 42.393, 18.531, [('amp', 'prevlaka'), ('xml', 'Prevlaka')]),
 ]
+# 7.5: Crometeo's volunteer stations by the sea (crometeo.hr, with their consent: non-commercial, source named, wind /
+# pressure / temperature only, through their public API, one request at most every 30 min). The list is fixed by hand:
+# no stations of the national network (the "MM" ones – not Crometeo's own) and none that come from Pljusak.
+# They are private stations, often in the lee of houses, so they are only SHOWN until the comparison with the models
+# says the wind there is believable (vol_ok below); models are never ranked by them.
+VOL = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'crometeo.json'), encoding='utf-8'))
+VOL_IDS = {f"c:{v['id']}" for v in VOL}
+REGISTRY += [(f"c:{v['id']}", v['name'], 'station', v['lat'], v['lon'], [('cro', str(v['id']))]) for v in VOL]
 # MOJA 2.1 (7.4.3): every place has a zone – the models' errors differ there (coastal stations are often sheltered,
 # island stations exposed, buoys and lighthouses are the open sea); mountain stations are not used for MOJA
 ISLAND_IDS = {'i:14', 'i:5', 'i:7', 'i:8', 'm:LDSB', 's:Hvar', 's:Komiža', 's:Lastovo', 's:Mali Lošinj', 's:Mali Lošinj - Ćunski',
@@ -109,6 +118,7 @@ def zone_of(pid, kind):
     if pid in MOUNTAIN_IDS: return 'planina'
     return 'more' if kind in ('buoy', 'lighthouse') else 'otoci' if pid in ISLAND_IDS else 'obala'
 ZONE = {r[0]: zone_of(r[0], r[2]) for r in REGISTRY}
+ZONE.update({f"c:{v['id']}": v['zone'] for v in VOL})
 # 7.4.4: models no longer in the cloud package – not scored, not ranked, not in MOJA (ICON-D2 covers only the north,
 # so its score came from the north-only places and looked better than it is)
 EXCLUDE_MODELS = {'dir_icon_d2'}
@@ -116,9 +126,9 @@ AMP_CODES = sorted({k for r in REGISTRY for s, k in r[5] if s == 'amp'})
 METARS = sorted({k for r in REGISTRY for s, k in r[5] if s == 'metar'})
 ARSO = {'koper': 'observationAms_KOPER_KAPET-IJA', 'portoroz': 'observationAms_PORTOROZ_SECOVLJE'}
 # how often each source measures and after how long without news a place turns grey
-STEP = {'buoy': 600, 'amp': 600, 'xml': 3600, 'metar': 1800, 'arso': 1800, 'izor': 600}
-LIVE = {'buoy': 3 * H, 'amp': 2 * H, 'xml': 3 * H, 'metar': 2 * H, 'arso': 2 * H, 'izor': 2 * H}
-STORE = {'buoy': 'buoys', 'amp': 'amp', 'xml': 'stations', 'metar': 'metar', 'arso': 'arso', 'izor': 'izor'}
+STEP = {'buoy': 600, 'amp': 600, 'xml': 3600, 'metar': 1800, 'arso': 1800, 'izor': 600, 'cro': 1800}
+LIVE = {'buoy': 3 * H, 'amp': 2 * H, 'xml': 3 * H, 'metar': 2 * H, 'arso': 2 * H, 'izor': 2 * H, 'cro': 2 * H}
+STORE = {'buoy': 'buoys', 'amp': 'amp', 'xml': 'stations', 'metar': 'metar', 'arso': 'arso', 'izor': 'izor', 'cro': 'cro'}
 IZOR = sorted({k for r in REGISTRY for s, k in r[5] if s == 'izor'})
 
 LOCAL = os.environ.get('CTW_OBS_LOCAL')    # tests only: answer from saved files instead of the network
@@ -351,6 +361,43 @@ for iid in IZOR:
         print(f'IZOR {iid}: {dt.datetime.fromtimestamp(t, ZG):%d.%m.%Y %H:%M}', rec)
     except Exception as e: errors.append(f'IZOR {iid}: {e}'); print('!! IZOR', iid, e)
 
+# ---------------- Crometeo volunteer stations (public API, one request for all, at most every 30 min) ----------------
+hist.setdefault('cro', {}); cro_meta = hist.setdefault('cro_meta', {})
+CRO_API = 'https://crometeo.hr/api/v1/'
+def cro_get(path):
+    if LOCAL: return json.loads(get(CRO_API + path)[0])
+    req = urllib.request.Request(CRO_API + path, headers={**UA, 'Accept-Encoding': 'gzip'})
+    with urllib.request.urlopen(req, timeout=40) as r:
+        b = r.read(); return json.loads(gzip.decompress(b) if r.headers.get('Content-Encoding') == 'gzip' else b)
+if now - hist.get('cro_t', 0) >= 25 * 60:
+    try:
+        hist['cro_t'] = int(now); want = {str(v['id']) for v in VOL}; n = 0
+        for r in cro_get('latest'):
+            sid = str(r.get('station_id'))
+            if sid not in want or not r.get('timestamp') or r.get('wind_speed') is None: continue
+            t = int(dt.datetime.fromisoformat(r['timestamp'].replace('Z', '+00:00')).timestamp())
+            if not now - 3 * H <= t <= now + 900: continue
+            rec = {'wspd': round(r['wind_speed'] / 1.852, 1)}
+            if r.get('wind_gusts') is not None and r['wind_gusts'] >= r['wind_speed']: rec['wgust'] = round(r['wind_gusts'] / 1.852, 1)
+            if r.get('wind_direction') is not None: rec['wdir'] = round(r['wind_direction']) % 360
+            if r.get('pressure') is not None: rec['pres'] = round(r['pressure'], 1)
+            if r.get('temperature') is not None: rec['tair'] = r['temperature']
+            hist['cro'].setdefault(sid, {})[str(t)] = rec; n += 1
+        print(f'Crometeo: {n} od {len(VOL)} postaja')
+        # their own quality marks, each station once a day, a few in every run
+        for sid in sorted((x for x in want if now - cro_meta.get(x, {}).get('t', 0) > 24 * H), key=lambda x: cro_meta.get(x, {}).get('t', 0))[:8]:
+            try:
+                m = cro_get('stations/' + sid)
+                cro_meta[sid] = {'t': int(now), 'tier': m.get('quality_tier'), 'up': m.get('uptime_30d'), 'gone': bool(m.get('merged_into')),
+                                 'bad': any('wind' in json.dumps(x).lower() for x in m.get('sensor_issues') or [])}
+            except urllib.error.HTTPError as e:
+                if e.code == 404: cro_meta[sid] = {'t': int(now), 'gone': True}
+            time.sleep(0.4)
+    except Exception as e: errors.append(f'Crometeo: {e}'); print('!! Crometeo', e)
+def cro_usable(sid):
+    m = cro_meta.get(sid, {})
+    return not m.get('gone') and not m.get('bad') and m.get('tier') not in ('low', 'excluded') and (m.get('up') is None or m['up'] >= 50)
+
 # ---------------- DHMZ sea temperature (more_n.xml: a few readings a day) ----------------
 SEA = {'Crikvenica': 's:Crikvenica', 'Dubrovnik': 's:Dubrovnik', 'Komiža': 's:Komiža', 'Mali Losinj': 's:Mali Lošinj', 'Malinska': 's:Malinska',
        'Opatija': 's:Opatija', 'Pula': 's:Pula-aerodrom', 'Rab': 's:Rab', 'Rovinj-Sv.Ivan n/p': 's:Sv. Ivan na pučini - svjetionik',
@@ -375,14 +422,14 @@ except Exception as e: errors.append(f'temperatura mora: {e}'); print('!! temper
 
 # the last time every source answered – kept beyond the 7 days, so a place silent for months can still say since when
 seen_feed = hist.setdefault('seen_feed', {})
-for src, store in (('buoy', 'buoys'), ('xml', 'stations'), ('amp', 'amp'), ('metar', 'metar'), ('arso', 'arso'), ('izor', 'izor')):
+for src, store in (('buoy', 'buoys'), ('xml', 'stations'), ('amp', 'amp'), ('metar', 'metar'), ('arso', 'arso'), ('izor', 'izor'), ('cro', 'cro')):
     for key, ser in hist.get(store, {}).items():
         ts = [int(t) for t, v in ser.items() if v and int(t) <= now + 900]
         if ts: seen_feed[f'{src}:{key}'] = max(seen_feed.get(f'{src}:{key}', 0), max(ts))
 
 # keep 7 days
 cut = now - 7 * 24 * H
-for grp in ('buoys', 'stations', 'amp', 'metar', 'arso', 'sea', 'izor'):
+for grp in ('buoys', 'stations', 'amp', 'metar', 'arso', 'sea', 'izor', 'cro'):
     for k in list(hist.get(grp, {})):
         # 10-minute values: all of the last 24 h, older ones every 30 min (enough for scoring and the 72 h graphs)
         hist[grp][k] = {t: v for t, v in hist[grp][k].items() if int(t) >= cut and (grp != 'amp' or int(t) >= now - 24 * H or int(t) % 1800 == 0)}
@@ -420,9 +467,18 @@ def newest(s, need=None):
         if need is None or any(r.get(k) is not None for k in need): return t, r
     return None, None
 
+# is the wind at a volunteer station believable? The last 14 days against the middle of the models (their forecasts for the
+# next 12 h): the strength must be comparable and the direction must agree – a sheltered garden fails both
+vol_fit = hist.setdefault('vol', {})          # place → day → [n, Σ measured, Σ models, Σ direction error, n direction]
+def vol_sum(pid): return [sum(x) for x in zip(*vol_fit.get(pid, {}).values())] or [0] * 5
+def vol_ok(pid):
+    n, sm, sf, sd, nd = vol_sum(pid)
+    return n >= 48 and nd >= 16 and sf > 0 and 0.6 <= sm / sf <= 1.6 and sd / nd <= 40
+
 seen = hist.setdefault('seen', {})          # place → last time anything was measured there (kept beyond the 7 days)
 places = []
 for pid, name, kind, lat, lon, feeds in REGISTRY:
+    if pid in VOL_IDS and not cro_usable(pid[2:]): continue   # Crometeo itself marks the wind sensor as faulty, or the station is gone
     cand = []                                # (t, src, key, record) – newest record with wind of every source
     for src, key in feeds:
         t, r = newest(feed_series(src, key), ('wspd', 'wgust', 'wdir'))
@@ -433,6 +489,9 @@ for pid, name, kind, lat, lon, feeds in REGISTRY:
     if anyt: seen[pid] = max(seen.get(pid, 0), max(anyt))
     pl = {'id': pid, 'name': name, 'kind': kind, 'zone': ZONE[pid], 'lat': lat, 'lon': lon, 'h': 3 if kind == 'buoy' else 10,
           'src': [s + ':' + k for s, k in feeds]}
+    if pid in VOL_IDS:
+        pl['vol'] = True
+        if vol_ok(pid): pl['ok'] = True
     live = [c for c in cand if now - c[0] <= LIVE[c[1]]]
     if not live:
         # nobody answers: the place stays on the map, grey, with the last time it was heard from
@@ -442,7 +501,7 @@ for pid, name, kind, lat, lon, feeds in REGISTRY:
             pl['t'] = t; pl.update({k: r[k] for k in ('wspd', 'wgust', 'wdir') if r.get(k) is not None})
         places.append(pl); continue
     # the freshest wind wins; at equal age the 10-minute graph (it has gusts) before the hourly XML
-    order = {'amp': 0, 'buoy': 1, 'izor': 2, 'arso': 3, 'metar': 4, 'xml': 5}
+    order = {'amp': 0, 'buoy': 1, 'izor': 2, 'arso': 3, 'metar': 4, 'xml': 5, 'cro': 6}
     t, src, key, _ = max(live, key=lambda c: (c[0] // 600, -order[c[1]]))
     s = feed_series(src, key)
     v = latest_each(s, t) if src in ('buoy', 'amp') else dict(s[str(t)])
@@ -472,10 +531,16 @@ for pl in places:
     t, r = newest(hist['sea'].get(pl['id'], {}))
     if t and now - t <= 24 * H: pl['sst'] = r['sst']; pl['sst_t'] = t
 live_places = [p for p in places if not p.get('off')]
+# private barometers are rarely set to sea level: the pressure of a volunteer station is kept only next to the official ones
+offp = [p for p in live_places if not p.get('vol') and p.get('pres') is not None]
+for p in live_places:
+    if not p.get('vol') or p.get('pres') is None: continue
+    q = sorted(offp, key=lambda o: math.hypot(o['lat'] - p['lat'], (o['lon'] - p['lon']) * .72))[:3]
+    if not q or abs(p['pres'] - sorted(o['pres'] for o in q)[len(q) // 2]) > 2.5: p.pop('pres', None); p['pbad'] = True
 print(f'Mjesta: {len(live_places)} javlja se, {len(places) - len(live_places)} ne javlja se:',
       ', '.join(f"{p['name']} (od {dt.datetime.fromtimestamp(p['seen'], ZG):%d.%m. %H:%M})" if p.get('seen') else p['name'] for p in places if p.get('off')))
 
-P = {p['name']: p for p in live_places}
+P = {p['name']: p for p in live_places if not p.get('vol')}
 def pres(names):
     vals = [P[n]['pres'] for n in names if n in P and P[n].get('pres')]
     return sum(vals) / len(vals) if vals else None
@@ -496,7 +561,7 @@ pn, ps = pres(['Kvarner', 'Rijeka', 'Senj', 'Pula-aerodrom']), pres(['Molunat', 
 if pn and ps:
     dj = ps - pn
     if dj >= 4: sig('jako' if dj >= 8 else 'umjereno', 'Gradijent za jugo', f'Tlak na jugu {dj:.1f} hPa viši nego na sjeveru Jadrana: uvjeti za jugo ({"jako" if dj >= 8 else "umjereno"}).')
-for p in live_places:
+for p in P.values():
     if p.get('dp3') is not None and p['dp3'] <= -3: sig('jako' if p['dp3'] <= -5 else 'umjereno', f'Pad tlaka – {p["name"]}', f'{p["dp3"]:+.1f} hPa u 3 h: vjetar jača ili dolazi fronta.', p['name'])
     if p.get('dp3') is not None and p['dp3'] >= 3: sig('umjereno', f'Skok tlaka – {p["name"]}', f'{p["dp3"]:+.1f} hPa u 3 h: moguć okret i bura iza fronte.', p['name'])
     if p.get('dT1') is not None and p['dT1'] <= -3: sig('jako', f'Nagli pad temperature – {p["name"]}', f'{p["dT1"]:+.1f} °C u 1 h' + (' uz sjeverni vjetar: prodor bure.' if p.get('wdir') is not None and (p['wdir'] >= 315 or p['wdir'] <= 70) else ': prolaz fronte ili hladni prodor.'), p['name'])
@@ -530,7 +595,7 @@ BINS = (('0-12', 0, 12), ('12-24', 12, 24), ('24-48', 24, 48), ('48-72', 48, 73)
 def measured(pid, t):
     """measured wind at the full hour t as a vector (u, v toward which it blows, kn) + speed; buoys brought from 3 m to 10 m.
     Every source of the place is tried: 10-minute value at the hour first, then hourly XML, then the nearest METAR/ARSO."""
-    for src, key in sorted(FEEDS.get(pid, []), key=lambda f: {'amp': 0, 'buoy': 1, 'xml': 2, 'izor': 3, 'arso': 4, 'metar': 5}[f[0]]):
+    for src, key in sorted(FEEDS.get(pid, []), key=lambda f: {'amp': 0, 'buoy': 1, 'xml': 2, 'izor': 3, 'arso': 4, 'metar': 5, 'cro': 6}[f[0]]):
         s = feed_series(src, key)
         v = s.get(str(t)) if src in ('amp', 'buoy', 'xml') else at(s, t, tol=20 * 60, key='wspd')
         if not v or v.get('wspd') is None: continue
@@ -549,7 +614,7 @@ verif = load('verif.json', {})
 mos = load('mos.json', {})
 def mos_add(t, pid, mid, fu, fv, m):
     z = ZONE.get(pid)
-    if not z or z == 'planina' or mid == 'moja' or mid in EXCLUDE_MODELS: return
+    if not z or z == 'planina' or pid in VOL_IDS or mid == 'moja' or mid in EXCLUDE_MODELS: return
     fs = math.hypot(fu, fv)
     a = mos.setdefault(dt.datetime.fromtimestamp(t, ZG).strftime('%Y-%m-%d'), {}).setdefault(z, {}).setdefault(mid, [0, 0, 0, 0, 0, 0])
     a[0] += 1; a[1] += fs; a[2] += m[2]; a[3] += fs * fs; a[4] += fs * m[2]; a[5] += math.hypot(fu - m[0], fv - m[1])
@@ -580,10 +645,18 @@ for created, P_ in sorted(fc.items()):
         if not b: continue
         for j, pid in enumerate(P_['places']):
             key = f'{created}|{pid}|{t}'
-            if key in done: continue
+            if key in done or pid in VOL_IDS and b != '0-12': continue
             m = measured(pid, t)
             if m is None: continue
             done.add(key)
+            if pid in VOL_IDS:                   # a volunteer station never ranks the models – the models judge it
+                fs_ = [rows[k][j] for mid, rows in P_['models'].items() if mid != 'moja' and mid not in EXCLUDE_MODELS and rows[k][j]]
+                if len(fs_) < 3: continue
+                sp_ = sorted(math.hypot(*f) for f in fs_)[len(fs_) // 2]; mu_, mv_ = sum(f[0] for f in fs_) / len(fs_), sum(f[1] for f in fs_) / len(fs_)
+                vd = vol_fit.setdefault(pid, {}).setdefault(dt.datetime.fromtimestamp(t, ZG).strftime('%Y-%m-%d'), [0] * 5)
+                vd[0] += 1; vd[1] = round(vd[1] + m[2], 1); vd[2] = round(vd[2] + sp_, 1)
+                if m[2] >= 4 and math.hypot(mu_, mv_) >= 5: vd[3] = round(vd[3] + ang(frm(mu_, mv_), frm(m[0], m[1])), 1); vd[4] += 1
+                continue
             for mid, rows in P_['models'].items():
                 if mid in EXCLUDE_MODELS: continue
                 f = rows[k][j]
@@ -597,6 +670,11 @@ for created, P_ in sorted(fc.items()):
                 mos_add(t, pid, mid, fu, fv, m)
                 if fs >= 5 and m[2] >= 5: c[4] += ang(frm(fu, fv), frm(m[0], m[1])); c[5] += 1
 hist.pop('score', None)
+for d14 in [(dt.datetime.fromtimestamp(now, ZG) - dt.timedelta(days=14)).strftime('%Y-%m-%d')]:
+    for pid in list(vol_fit):
+        vol_fit[pid] = {d: v for d, v in vol_fit[pid].items() if d >= d14}
+        if pid not in VOL_IDS or not vol_fit[pid]: del vol_fit[pid]
+print('Crometeo, vjerodostojan vjetar:', sum(vol_ok(p) for p in VOL_IDS), 'od', len(VOL_IDS))
 for t in list(agg2):
     if int(t) < now - 90 * 24 * H: del agg2[t]   # 90 days of scores (small: hourly totals)
 hist['scored'] = [k for k in done if int(k.rsplit('|', 1)[1]) >= now - 5 * 24 * H]
@@ -661,7 +739,7 @@ def moja_issue():
     if k_now < 0 or k_now >= nK: return None
     meas = {}
     for p in live_places:
-        if p['id'] not in ids or p.get('wspd') is None: continue
+        if p['id'] not in ids or p.get('wspd') is None or p.get('vol') and not p.get('ok'): continue
         sp = p['wspd'] * (U3_10 if p.get('h') == 3 else 1)
         if sp < 0.5: meas[p['id']] = (0.0, 0.0, 0.0, None, p['lat'], p['lon']); continue
         if p.get('wdir') is None: continue
@@ -767,7 +845,7 @@ json.dump(mlog, open(os.path.join(OUT, 'moja_log.json'), 'w'), separators=(',', 
 # ---------------- 90-day memory: the measured wind and pressure at every place, hourly (for scoring by situation later) ----------------
 arch = load('archive.json', {})
 hr = str(int(now // H * H))
-arch[hr] = {p['id']: [round(p['wspd'], 1), p.get('wdir'), p.get('pres')] for p in live_places if p.get('wspd') is not None and now - p.get('t', 0) < 2 * H}
+arch[hr] = {p['id']: [round(p['wspd'], 1), p.get('wdir'), p.get('pres')] for p in live_places if p.get('wspd') is not None and not p.get('vol') and now - p.get('t', 0) < 2 * H}
 for k in [k for k in arch if int(k) < now - 90 * 24 * H]: del arch[k]
 json.dump(arch, open(os.path.join(OUT, 'archive.json'), 'w'), separators=(',', ':'))
 print('arhiva mjerenja:', len(arch), 'sati')
@@ -796,7 +874,7 @@ series = {}
 KEEP = ('wspd', 'wgust', 'wdir', 'pres', 'tair', 'rh', 'hs', 'hmax', 'tp', 'vdir', 'sst')
 for pid, name, kind, lat, lon, feeds in REGISTRY:
     out = {}
-    for src, key in sorted(feeds, key=lambda f: {'buoy': 0, 'amp': 1, 'izor': 2, 'xml': 3, 'arso': 4, 'metar': 5}[f[0]]):
+    for src, key in sorted(feeds, key=lambda f: {'buoy': 0, 'amp': 1, 'izor': 2, 'xml': 3, 'arso': 4, 'metar': 5, 'cro': 6}[f[0]]):
         have = sorted(int(x) for x in out)
         for t_, v in sorted(feed_series(src, key).items()):
             ti = int(t_)
@@ -805,12 +883,13 @@ for pid, name, kind, lat, lon, feeds in REGISTRY:
             if t_ not in out and src not in ('buoy', 'amp') and any(abs(ti - h) < 25 * 60 for h in have): continue   # already covered
             # (at the same full hour the hourly XML still fills in what the graph lacks: sea-level pressure)
             r = {k: v[k] for k in KEEP if v.get(k) is not None}
+            if src == 'cro': r = {k: r[k] for k in ('wspd', 'wgust', 'wdir', 'tair') if k in r}
             if r: out.setdefault(t_, {}).update({k: x for k, x in r.items() if k not in out.get(t_, {})})
     if out: series[pid] = dict(sorted(out.items(), key=lambda kv: int(kv[0])))
 
 json.dump(hist, open(os.path.join(OUT, 'history.json'), 'w'), separators=(',', ':'))
 json.dump({'created': int(now), 'places': places, 'signals': signals, 'series': series, 'errors': errors, 'skill': SKILL, 'grads': GRADS, 'moja2': MOJA2,
-           'note': 'DHMZ izvorni nekontrolirani podaci (plutače i automatske postaje očitane s grafova, plutače vjetar na 3 m); METAR (aerodromi); ARSO (Koper, Portorož); IZOR.'},
+           'note': 'DHMZ izvorni nekontrolirani podaci (plutače i automatske postaje očitane s grafova, plutače vjetar na 3 m); METAR (aerodromi); ARSO (Koper, Portorož); IZOR; volonterske postaje: Crometeo.hr (neslužbeno, uz pristanak, samo nekomercijalno).'},
           open(os.path.join(OUT, 'obs.json'), 'w'), separators=(',', ':'), ensure_ascii=False)
 print(f'Mjesta: {len(places)} ({len(live_places)} javlja se), signali: {len(signals)}', '|', ' · '.join(s['title'] for s in signals))
 for p in live_places[:60]: print('  ', p['name'], p.get('by'), {k: p.get(k) for k in ('wspd', 'wgust', 'wdir', 'pres', 'dp3', 'hs', 'tair', 'rh')})

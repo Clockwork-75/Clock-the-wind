@@ -44,12 +44,32 @@ for f in (e1, e2):
     z = np.where(np.isfinite(z), z, e); src = src or 'NOAA ETOPO 2022 15"'
 fo.result(); g = pyogrio.read_dataframe('/vsizip//tmp/land.zip/land-polygons-split-4326/land_polygons.shp', bbox=(W, S, E, N)).geometry.values; log('OSM poligona', len(g))
 land = shapely.intersection(shapely.union_all(g, grid_size=1e-7), box(W, S, E, N)); log('kopno spojeno', land.geom_type)
+# Sydney Harbour is mapped as water inside the land (the OSM coastline closes it at the Heads): cut it out
+def harbour():
+    from shapely.geometry import LineString
+    from shapely.ops import polygonize, unary_union
+    q = '[out:json][timeout:60];(relation["natural"~"^(water|bay)$"](-33.880,151.16,-33.790,151.30);way["natural"="water"](-33.880,151.16,-33.790,151.30););out geom;'
+    for host in ('https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'):
+        try:
+            j = json.load(urllib.request.urlopen(urllib.request.Request(host, data=q.encode(), headers={'User-Agent': 'ClockTheRSH/1.0 (non-commercial)'}), timeout=90)); break
+        except Exception as e: log(host, repr(e)[:150])
+    else: return None
+    out = []
+    for e in j['elements']:
+        ways = [('outer', e['geometry'])] if e['type'] == 'way' else [(m.get('role'), m['geometry']) for m in e.get('members', []) if m.get('geometry')]
+        ls = {k: [LineString([(p['lon'], p['lat']) for p in w]) for r, w in ways if (r == 'inner') == (k == 'inner') and len(w) > 1] for k in ('outer', 'inner')}
+        o = unary_union(list(polygonize(unary_union(ls['outer']))) if ls['outer'] else []); i = unary_union(list(polygonize(unary_union(ls['inner']))) if ls['inner'] else [])
+        a = o.difference(i) if not i.is_empty else o
+        if a.area > 5e-5: log('voda', e['type'], e['id'], e.get('tags', {}).get('name'), round(a.area * 1e4, 2), [round(x, 3) for x in a.bounds]); out.append(a)
+    return unary_union(out) if out else None
+hb = quiet(harbour)
+if hb is not None: land = shapely.difference(land, shapely.intersection(hb, box(151.0, -33.90, 151.32, -33.77)))
 L = rasterize([(land, 1)], out_shape=(NR, NC), transform=T, dtype='u1').astype(bool)
 d = -z; c = np.full((NR, NC), 255, 'u1')
 c = np.where(d < 10, np.clip(np.round(d * 10), 1, 100), np.where(d < 50, np.clip(101 + np.floor((d - 10) * 2), 101, 180), np.clip(181 + np.floor((d - 50) / 17), 181, 254)))
 c = np.where(np.isfinite(d) & (d > 0.05), c, 255).astype('u1'); c[L] = 0
 log('kopno %', round(100 * L.mean(), 2), 'more bez dubine', int(((c == 255)).sum()), src)
-for n, la, lo in (('Sydney Heads', -33.832, 151.288), ('Start', -33.845, 151.262), ('Tasman Island izvan', -43.25, 148.0), ('Storm Bay', -43.15, 147.55), ('Derwent', -42.95, 147.37), ('cilj', -42.887, 147.342), ('Bass Strait', -39.5, 148.5), ('Tasman more', -36.5, 151.0)):
+for n, la, lo in (('Sydney Heads', -33.832, 151.288), ('Start', -33.849, 151.260), ('luka', -33.838, 151.275), ('Tasman Island izvan', -43.25, 148.0), ('Storm Bay', -43.15, 147.55), ('Derwent', -42.95, 147.37), ('cilj', -42.887, 147.342), ('Bass Strait', -39.5, 148.5), ('Tasman more', -36.5, 151.0)):
     r, k = int((N - la) / D), int((lo - W) / D); log(n, 'kod', int(c[r, k]), 'dubina', round(float(d[r, k]), 1))
 with gzip.open(f'{out}/depth.bin.gz', 'wb', 9) as f: f.write(b'CTWD' + struct.pack('<II', NR, NC) + struct.pack('<4d', S, N, W, E) + c.tobytes())
 SC = 100000; lines = []

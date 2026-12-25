@@ -16,6 +16,8 @@ ST = json.load(open(os.path.join(HERE, 'stations.json'), encoding='utf-8'))
 REGISTRY = [('b:' + s['wmo'], s['name'], s['kind'], s['lat'], s['lon'], [('amp', s['wmo'])]) for s in ST]
 ZONE = {'b:' + s['wmo']: s['zone'] for s in ST}
 INLAND = []
+VOL, VOL_IDS = [], set()      # no volunteer stations here
+def cro_usable(sid): return True
 ''')
 cut('EXCLUDE_MODELS = {', '\n', 'EXCLUDE_MODELS = set()')
 cut('# ---------------- buoys ----------------', '# the last time every source answered', r'''

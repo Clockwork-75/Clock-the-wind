@@ -13,7 +13,7 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-      - run: pip install --quiet numpy scipy pillow && python3 -u tools/build_relief.py
+      - run: pip install --quiet numpy scipy pillow && KOPNO=topo python3 -u tools/build_relief.py
       - run: |
           git add -A data
           git diff --cached --quiet && echo bez promjene && exit 0

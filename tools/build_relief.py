@@ -5,10 +5,13 @@ Pictures are in Web Mercator, so the app only has to stretch them.
 → data/relief/ad.webp, eu.webp and three levels of tiles of 1024 px named by their Web Mercator tile (rZ_X_Y): r8 ≈ 110 m,
   r9 ≈ 55 m, r10 ≈ 27 m per pixel (= the resolution of the source). Seabed: s8_X_Y from the original EMODnet DTM (~115 m), index.json
 """
-import functools, io, json, math, time, urllib.request, concurrent.futures as F
+import functools, io, json, math, os, time, urllib.request, concurrent.futures as F
 import numpy as np
 from PIL import Image
 from scipy.ndimage import gaussian_filter, distance_transform_edt, zoom as nzoom
+# KOPNO=topo: the same pictures as a topographic map (heights and shading only, no photograph) → data/relief/topo/ – the default land.
+# Without it: in the colours of the satellite photograph → data/relief/ – only for "Satelitska snimka".
+TOPO = os.environ.get('KOPNO') == 'topo'; DIR = 'data/relief/topo' if TOPO else 'data/relief'
 URL = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'
 mx = lambda lon: (lon + 180) / 360
 my = lambda lat: (1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2
@@ -57,7 +60,13 @@ def light(E, res, ex):
         out = out + w * np.clip((-gx * lx - gy * ly + lz) / n, 0, None)
     return out / math.sin(math.radians(45))
 STOPS = [(0, (243, 232, 200)), (60, (236, 226, 193)), (250, (223, 211, 172)), (600, (207, 190, 148)), (1000, (193, 172, 131)), (1500, (182, 161, 130)), (2000, (206, 194, 174)), (2700, (240, 238, 234)), (4500, (252, 252, 252))]
+TINT = [(0, (247, 246, 238)), (120, (245, 244, 234)), (400, (241, 238, 226)), (800, (236, 231, 217)), (1300, (233, 227, 215)), (1800, (241, 238, 232)), (2400, (252, 252, 252)), (4500, (255, 255, 255))]
+def topo(E, res, ex):
+    E = np.maximum(E, 0); H = np.where(E < 1, 0, E ** .88 * 2.2); L = .72 * light(H, res, ex * .8) + .28 * light(gaussian_filter(H, 5), res, ex * 1.6)      # the small ribs and the big shapes together
+    rgb = np.stack([np.interp(E, [q[0] for q in TINT], [q[1][k] for q in TINT]) for k in range(3)], -1); f = np.clip(1 + (L - 1) * .85, .46, 1.05)[..., None]
+    return Image.fromarray(np.clip(rgb * f * (1 + (np.array([.985, .99, 1.02]) - 1) * (1 - f) * 2), 0, 255).astype(np.uint8))      # neutral grey shadows
 def paint(E, res, ex, C=None):
+    if TOPO: return topo(E, res, ex)
     E = np.maximum(E, 0); L = light(np.where(E < 1, 0, E ** .88 * 2.2), res, ex)
     rgb = np.stack([np.interp(E, [s[0] for s in STOPS], [s[1][k] for s in STOPS]) for k in range(3)], -1)
     if C is not None: rgb = colour(C, E)
@@ -66,22 +75,20 @@ def paint(E, res, ex, C=None):
     rgb = rgb * f * np.where(f < 1, 1 + (shadow - 1) * (1 - f) * 1.6, 1)
     return Image.fromarray(np.clip(rgb, 0, 255).astype(np.uint8))
 info = {}
-import os
-
-
-os.makedirs('data/relief', exist_ok=True); OLD = json.load(open('data/relief/index.json')) if os.path.exists('data/relief/index.json') else {}   # files are overwritten; the seabed is rebuilt only when it is missing
+os.makedirs(DIR, exist_ok=True); OLD = json.load(open('data/relief/index.json')) if os.path.exists('data/relief/index.json') else {}   # files are overwritten; the seabed is rebuilt only when it is missing
 def save(im, name, box, q, fade=0):
     if fade:     # soft edges: the pictures melt into each other and into the plain land around
         a = np.minimum(np.minimum(np.arange(im.height), np.arange(im.height)[::-1])[:, None], np.minimum(np.arange(im.width), np.arange(im.width)[::-1])[None])
         im.putalpha(Image.fromarray((np.clip(a / fade, 0, 1) * 255).astype(np.uint8)))
-    im.save(f'data/relief/{name}.webp', quality=q, method=6)
-    info[name] = {'box': [round(v, 8) for v in box], 'w': im.width, 'h': im.height}; print(name, im.size, os.path.getsize(f'data/relief/{name}.webp') // 1024, 'kB', flush=True)
+    im.save(f'{DIR}/{name}.webp', quality=q, method=6)
+    info[name] = {'box': [round(v, 8) for v in box], 'w': im.width, 'h': im.height}; print(name, im.size, os.path.getsize(f'{DIR}/{name}.webp') // 1024, 'kB', flush=True)
 GR = 40075016.7 * math.cos(math.radians(44))
 E9, box = mosaic(9, 11.2, 40.9, 20.4, 46.8)
 k = .78; E = nzoom(gaussian_filter(E9, .5), k, order=1)
-C9, _ = mosaic(9, 11.2, 40.9, 20.4, 46.8, photo); C = np.stack([nzoom(gaussian_filter(C9[..., i], .5), k, order=1) for i in range(3)], -1); print('S2', C9.shape, C9.mean((0, 1)), flush=True); del C9
+C = None
+if not TOPO: C9, _ = mosaic(9, 11.2, 40.9, 20.4, 46.8, photo); C = np.stack([nzoom(gaussian_filter(C9[..., i], .5), k, order=1) for i in range(3)], -1); print('S2', C9.shape, C9.mean((0, 1)), flush=True); del C9
 save(paint(E, GR / (512 * 256) / k, 2.1, C), 'ad', box, 82, 70)
-E, bx = mosaic(6, -8, 32, 32, 50); save(paint(E, GR / (64 * 256), 4.4, mosaic(6, -8, 32, 32, 50, photo)[0]), 'eu', bx, 78, 90)
+E, bx = mosaic(6, -8, 32, 32, 50); save(paint(E, GR / (64 * 256), 4.4, None if TOPO else mosaic(6, -8, 32, 32, 50, photo)[0]), 'eu', bx, 78, 90)
 # how far from the sea a place is (from the coarse elevations): the finest tiles only along the coast
 P9 = 512 * 256; ox, oy = round(box[0] * P9), round(box[1] * P9); sea = E9[::8, ::8] <= 0
 from scipy.ndimage import label, distance_transform_edt
@@ -98,9 +105,9 @@ def one(a):
     M = M[240:1296, 240:1296]
     if (M[16:-16, 16:-16] > 2).mean() < .0003: return None
     C = np.zeros((1536, 1536, 3), np.float32)
-    for j in range(-1, 5):
+    for j in range(-1, 5) if not TOPO else ():
         for i in range(-1, 5): C[(j + 1) * 256:(j + 2) * 256, (i + 1) * 256:(i + 2) * 256] = photo((z + 2, x * 4 + i, y * 4 + j))[1]
-    im = paint(gaussian_filter(M, .5), GR / (n * 256), ex_, C[240:1296, 240:1296]).crop((16, 16, 1040, 1040)); fn = f'data/relief/r{z}_{x}_{y}.webp'; im.save(fn, quality=q, method=5); return x, y, os.path.getsize(fn)
+    im = paint(gaussian_filter(M, .5), GR / (n * 256), ex_, C[240:1296, 240:1296]).crop((16, 16, 1040, 1040)); fn = f'{DIR}/r{z}_{x}_{y}.webp'; im.save(fn, quality=q, method=5); return x, y, os.path.getsize(fn)
 def level(z, w, s, e, n, dist, ex_, q):
     N = 2 ** z; L = [(z, x, y, ex_, q) for x in range(int(mx(w) * N), int(mx(e) * N) + 1) for y in range(int(my(n) * N), int(my(s) * N) + 1) if near(z, x, y)[0] <= dist]
     with F.ThreadPoolExecutor(8) as ex: R = [r for r in ex.map(one, L) if r]
@@ -109,6 +116,8 @@ level(6, 5.5, 34.5, 27.5, 48.0, 1e8, 3.0, 78)
 level(8, 12.0, 41.3, 19.6, 45.95, 150, 1.7, 82)
 level(9, 12.6, 41.6, 19.6, 45.95, 70, 1.4, 82)
 level(10, 13.2, 41.75, 19.4, 45.9, 28, 1.1, 82)
+if TOPO:      # the same grid as the photographic set: one index for both
+    same = all(sorted(info['tiles'][z]) == sorted(OLD['tiles'][z]) for z in OLD['tiles']) and all(info[k_]['box'] == OLD[k_]['box'] for k_ in ('ad', 'eu')); print('ista mreža:', same); assert same; raise SystemExit
 if OLD.get('sea'):
     info['sea'], info['seaBox'] = OLD['sea'], OLD['seaBox']; json.dump(info, open('data/relief/index.json', 'w'), separators=(',', ':')); raise SystemExit
 # ---- seabed: the original survey grid, light from the north-west; two scales, so both the shelf edges and the small rocks and canals show

@@ -17,7 +17,7 @@
   window.ctwLite = !!b.lite && now - b.lite < 86400000;
   var me = { t: now, at: 'stranica' }; log.push(me); while (log.length > 10) log.shift(); save();
   window.ctwBoot = function (at) { if (at) { me.at = at; me.s = Math.round((Date.now() - now) / 100) / 10; save(); } return b; };
-  var end = function (e) { if (!me.end) { me.end = e; b.cut = 0; save(); } };
+  var end = window.ctwEnd = function (e) { if (!me.end) { me.end = e; b.cut = 0; save(); } };
   setTimeout(function () { if (window.ctw) end('u redu'); }, 25000);
   addEventListener('pagehide', function () { end('zatvoreno'); }); document.addEventListener('visibilitychange', function () { if (document.hidden) end('zatvoreno'); });
   // The program has not come in 8 s (some of its files do not arrive): take the whole app in one file, put it on the device and open it from there.
@@ -36,8 +36,8 @@
       // index.html alone – an address where the old one has no say – and the app opens there; the next start is the usual one again.
       var ready = async function (g, sec) { for (var i = 0; i < sec * 4; i++) { if (g.active && !g.installing && !g.waiting) return true; await new Promise(function (ok) { setTimeout(ok, 250); }); } return false; };
       var g = await limit(navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }), 15000); await limit(g.update(), 15000).catch(function () { });
-      window.ctwBoot('samopopravak'); if (await ready(g, 5)) return location.reload();
-      g = await limit(navigator.serviceWorker.register('sw.js', { scope: './index.html', updateViaCache: 'none' }), 15000); await ready(g, 15); location.replace('index.html');
+      window.ctwBoot('samopopravak'); if (await ready(g, 5)) { end('nova verzija'); return location.reload(); }
+      g = await limit(navigator.serviceWorker.register('sw.js', { scope: './index.html', updateViaCache: 'none' }), 15000); await ready(g, 15); end('nova verzija'); location.replace('index.html');
     };
     var go = async function () {
       $('stuckR').hidden = true; $('stuckH').textContent = 'Mreža je spora'; $('stuckT').textContent = 'Preuzimam aplikaciju u jednom komadu (do 3 MB) i spremam je na uređaj. Ostavi je otvorenu.';

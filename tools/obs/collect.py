@@ -888,7 +888,7 @@ for pid, name, kind, lat, lon, feeds in REGISTRY:
         for t_, v in sorted(feed_series(src, key).items()):
             ti = int(t_)
             if ti < now - 72 * H: continue
-            if src in ('buoy', 'amp') and ti % 1800: continue            # every 30 min is enough for the graphs
+            if src in ('buoy', 'amp') and ti % 1800 and ti < now - 4 * H: continue   # every 30 min is enough for the graphs; the last 4 h in full ("Prije starta" follows how the wind fills in)
             if t_ not in out and src not in ('buoy', 'amp') and any(abs(ti - h) < 25 * 60 for h in have): continue   # already covered
             # (at the same full hour the hourly XML still fills in what the graph lacks: sea-level pressure)
             r = {k: v[k] for k in KEEP if v.get(k) is not None}

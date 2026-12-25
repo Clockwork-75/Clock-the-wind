@@ -835,12 +835,12 @@ let raceUi = null;   // Clock the RSH: fleet, rankings, comparisons (js/racetab.
 function openSheet(tab) {
   cancelAreaPick();   // never leave a half-done "Odaberi na karti" waiting for the second corner
   if (tab !== 'course' && state.editing) setEditing(false);   // adding marks belongs to the course tab
-  if (['course', 'routing', 'compare', 'race', 'decision'].includes(tab) && settings.mode !== 'race') setMode('race');
+  if (['course', 'routing', 'compare', 'race', 'decision', 'prestart'].includes(tab) && settings.mode !== 'race') setMode('race');
   $('#sheet').classList.remove('hidden');
   $$('.tabs [data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
   const tb = $$('.tabs [data-tab]').find(b => b.dataset.tab === tab); if (tb) tb.scrollIntoView({ block: 'nearest', inline: 'nearest' });   // not half hidden behind the ✕
   $$('.tabbody').forEach(b => b.classList.toggle('on', b.id === 'tab-' + tab));
-  ({ course: renderCourseTab, routing: renderRoutingTab, compare: renderCompareTab, analysis: renderAnalysisTab, data: renderDataTab, settings: renderSettingsTab, race: () => raceUi && raceUi.render(), acc: () => accUi && accUi.render(), debrief: openDebrief, decision: openDecision })[tab]();
+  ({ course: renderCourseTab, routing: renderRoutingTab, compare: renderCompareTab, analysis: renderAnalysisTab, data: renderDataTab, settings: renderSettingsTab, race: () => raceUi && raceUi.render(), acc: () => accUi && accUi.render(), debrief: openDebrief, decision: openDecision, prestart: () => openFilling() })[tab]();
 }
 $$('.tabs [data-tab]').forEach(b => b.onclick = () => openSheet(b.dataset.tab));
 // 7.2: closing the panel no longer ends "add marks" – the floating bar on the map stays until "Gotovo"
@@ -1907,7 +1907,7 @@ function renderRoutingTab() {
     ${realityHtml()}
     ${here ? '<button id="btnLogWind" class="btn block">✓ Zapiši samo vjetar (bez nove rute)</button>' : ''}
     ${realityChecks().length ? '<button id="btnClearReal" class="btn block danger">🗑 Obriši provjere ove regate</button>' : ''}` : ''}
-    ${RSH ? '' : '<div id="fillBox"></div>'}
+    ${RSH ? '' : '<button id="goPre" class="btn block">Savjeti prije starta (bez rute) ›</button>'}
     <h3>Brod</h3>
     ${boatPickerHtml()}
     <div class="row"><label>Učinkovitost (% polara)</label><input type="number" id="eff" min="60" max="110" value="${settings.efficiency}"></div>
@@ -1941,7 +1941,7 @@ function renderRoutingTab() {
   el.querySelector('#wavP').onchange = e => { settings.wavePenalty = e.target.checked; saveSettings(); };
   el.querySelector('#chgStart').onclick = () => openSheet('course');
   el.querySelectorAll('.check input').forEach(i => i.onchange = () => { state.routeModels = [...el.querySelectorAll('.check input:checked')].map(x => x.value); renderRoutingTab(); });
-  if (!RSH) openFilling();
+  if (!RSH) el.querySelector('#goPre').onclick = () => openSheet('prestart');
   el.querySelector('#btnRun').onclick = () => runRouting(state.routeModels.filter(x => routable.includes(x)));
   const rt = el.querySelector('#btnRunTop'); if (rt) rt.onclick = () => runRouting(state.routeModels.filter(x => routable.includes(x)));
   const cr1 = el.querySelector('#btnClearRoutes'); if (cr1) armDelete(cr1, 'Rute su obrisane (staza je ostala)', async () => { await clearRoutes(); renderRoutingTab(); });

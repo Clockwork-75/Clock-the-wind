@@ -29,6 +29,9 @@ export function analyse(c) {
   // "filled in" = most of the expected rise is here
   const kind = grow >= 3 && peak.s >= 7 ? 'puni' : at0.s - q(horizon.map(x => x.s), 0) >= 3 && horizon[horizon.length - 1].s < at0.s - 2.5 ? 'slabi' : 'stoji', thr = Math.round(at0.s + Math.max(2.5, .65 * grow));
   let eta = null; if (kind === 'puni') { const T = ids.map(id => { for (const { t } of curve) { const v = est(id, field, t); if (v && spd(v) >= thr) return t; } return null; }), ok = T.filter(Boolean); if (ok.length >= ids.length / 2) { const lo = q(ok, .15), hi = Math.max(q(ok, .85), lo + 20 * 60000); eta = { lo, hi, mid: q(ok, .5), n: ok.length, of: ids.length }; } }
+  // what the models themselves said for the start, before any correction, and which part of the race area gets more (3 NM from its middle)
+  const rv = ids.map(id => models[id](field, start)).filter(Boolean), raw = rv.length ? { lo: Math.min(...rv.map(spd)), hi: Math.max(...rv.map(spd)), s: q(rv.map(spd), .5), d: dir([mean(rv.map(v => v[0])), mean(rv.map(v => v[1]))]), n: rv.length } : null;
+  const off = d => ({ lat: field.lat + 3 * KM / 111.2 * Math.cos(d * R), lon: field.lon + 3 * KM / (111.2 * Math.cos(field.lat * R)) * Math.sin(d * R) }), P = [0, 45, 90, 135, 180, 225, 270, 315].map(d => ({ d, w: mid(off(d), start) })).filter(x => x.w), most = P.reduce((a, x) => !a || x.w.s > a.w.s ? x : a, null), least = P.reduce((a, x) => !a || x.w.s < a.w.s ? x : a, null), part = most ? { d: most.d, s: most.w.s, diff: most.w.s - least.w.s } : null;
   // evidence: the stations towards the side the wind comes from
   const from = at.d, row = s => { const a = s.x, b = reading(s, now - H, 25 * 60000), h = reading(s, now - H / 2, 20 * 60000), up = b ? a[1] - b[1] : null, same = a[2] != null && angle(a[2], from) <= 50; return { s, now: a, half: h, hour: b, up, same, state: same && a[1] >= thr * .9 && kind === 'puni' ? 'stigao' : up != null && up >= 1.5 ? 'raste' : up != null && up <= -1.5 ? 'slabi' : 'miran', other: !same && a[1] >= 3 }; };
   const rows = use.filter(s => s !== own && angle(s.brg, from) <= 65).sort((a, b) => b.km - a.km).map(row), field0 = own && row(own);
@@ -39,7 +42,7 @@ export function analyse(c) {
   if (kind === 'puni') { const g = here.length > 0; pts += g; why.push([g, g ? `${here.map(r => r.s.name).slice(0, 3).join(', ')}: vjetar je već tamo` : 'niti jedna postaja s te strane još nema novi vjetar']); }
   if (field0 && field0.up != null) { const g = kind === 'puni' ? field0.up >= 1 : Math.abs(field0.up) < 3; pts += g; why.push([g, `${own.name}, na samom polju: ${sign(field0.up)} čv u zadnjih sat vremena`]); } else why.push([false, own ? `${own.name}: nema mjerenja od prije sat vremena` : 'na samom polju nema mjerenja']);
   const conf = pts >= 3 || kind !== 'puni' && pts >= 2 ? 'dobra' : pts === 2 || kind !== 'puni' && pts === 1 ? 'srednja' : 'slaba';
-  return { ok: true, now, start, at0, at, curve, kind, thr, peak, eta, from, rows, own, field0, shade, use, behind, said, conf, why, here, rise, advice: advise(c, mid, from, at) };
+  return { ok: true, now, start, at0, at, curve, kind, thr, peak, eta, from, raw, part, rows, own, field0, shade, use, behind, said, conf, why, here, rise, advice: advise(c, mid, from, at) };
 }
 const mid0 = (models, p, t) => { const v = Object.values(models).map(f => f(p, t)).filter(Boolean).map(spd); return v.length ? q(v, .5) : null; }, sign = x => (x > 0 ? '+' : x < 0 ? '−' : '') + Math.abs(x).toFixed(0);
 // Is it worth sailing higher (towards the wind) on the first leg? The boat goes 5/10/15° higher for the first part and then straight to the mark, through the expected wind, with its own polar

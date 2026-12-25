@@ -19,7 +19,7 @@ h = one(h, '<div class="tabbody" id="tab-course">', '<div class="tabbody" id="ta
 h = one(h, '  <button id="fabCourse"', '  <button id="fabRace" class="fab"><svg viewBox="0 0 24 24"><path d="M12 3v14M12 4c4 3 6 7 6 11h-6M12 7c-3 2-4.500 5-5 8h5M4 18h16l-2 3H6z"/></svg>Utrka</button>\n  <button id="fabCourse"')
 h = one(h, '  <button id="ovObs"', '  <button id="ovFleet" class="tgl ov on" title="Brodovi u utrci – stvarne pozicije sa službenog trackera"><svg viewBox="0 0 24 24"><path d="M12 3v13M12 4c4 3 6 6 6 10h-6M4 18h16l-2 3H6z"/></svg><span>+ Flota</span></button>\n  <button id="ovObs"')
 h = h.replace('izmjereno na plutačama, svjetionicima i obalnim postajama (DHMZ)', 'izmjereno na svjetionicima i obalnim postajama (Bureau of Meteorology)')
-h = one(h, '    <button data-tab="decision">Odluka</button>\n', ''); h = one(h, '  <div class="tabbody" id="tab-decision"></div>\n', ''); h = one(h, '    <button data-tab="debrief">Poslije</button>\n', ''); h = one(h, '  <div class="tabbody" id="tab-debrief"></div>\n', '')
+h = one(h, '    <button data-tab="prestart">Prije starta</button>\n', ''); h = one(h, '  <div class="tabbody" id="tab-prestart"></div>\n', ''); h = one(h, '    <button data-tab="decision">Odluka</button>\n', ''); h = one(h, '  <div class="tabbody" id="tab-decision"></div>\n', ''); h = one(h, '    <button data-tab="debrief">Poslije</button>\n', ''); h = one(h, '  <div class="tabbody" id="tab-debrief"></div>\n', '')
 h = one(h, '<button id="tglView" class="tgl"', '<button id="tglView" class="tgl" hidden')
 h = one(h, '<button id="ovLight" class="tgl ov"', '<button id="ovLight" class="tgl ov" hidden')
 open('rsh/index.html', 'w', encoding='utf-8').write(h)

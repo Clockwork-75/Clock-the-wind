@@ -1,0 +1,30 @@
+# Clock the RSH – measurements along the course (Bureau of Meteorology) every 30 minutes → branch obs-rsh
+name: RSH mjerenja
+on:
+  schedule:
+    - cron: '3,33 * * * *'
+  workflow_dispatch:
+  push:
+    branches: [main, 'claude/**']
+    paths: ['tools/rsh/collect.py', 'tools/rsh/stations.json', '.github/workflows/rsh-mjerenja.yml']
+permissions:
+  contents: write
+concurrency:
+  group: rsh-obs
+  cancel-in-progress: false
+jobs:
+  obs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Mjerenja
+        run: |
+          git fetch --depth 1 origin obs-rsh 2>/dev/null && git worktree add obsdata origin/obs-rsh 2>/dev/null || mkdir -p obsdata
+          python3 tools/rsh/collect.py obsdata
+      - name: Spremi na granu obs-rsh
+        run: |
+          cd obsdata && rm -rf .git_tmp && mkdir .git_tmp && cp obs.json history.json archive.json verif.json moja_log.json mos.json .git_tmp/ && cd .git_tmp
+          git init -q && git checkout -q -b obs-rsh && git add .
+          git -c user.name=ctw-ci -c user.email=ci@users.noreply.github.com commit -qm "mjerenja $(date -u +%FT%TZ)"
+          git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" obs-rsh

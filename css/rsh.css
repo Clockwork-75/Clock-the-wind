@@ -13,3 +13,4 @@ body { --rsh: #ffd400; }
 .rchart { position: relative; margin: 4px 0 10px; touch-action: pan-y; } .rchart svg { display: block; } .rchart text { fill: #9aa7b8; font: 10px system-ui; }
 .rlegend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; } .rlegend i, .rtt i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; }
 .rtt { position: absolute; top: 4px; pointer-events: none; background: rgba(7,17,31,.94); border: 1px solid rgba(255,255,255,.15); border-radius: 8px; padding: 6px 8px; font-size: 12px; line-height: 1.45; width: 165px; box-sizing: border-box; }
+@media (max-width: 700px) { .modepill { padding: 9px 11px; } .modepill span { display: none; } #fabs .fab { padding-left: 11px; padding-right: 12px; } }

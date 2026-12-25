@@ -3,7 +3,7 @@ import { FEED, toGo, nm } from './rsh.js';
 const H = 3600000, M10 = 600000, OFF = 11 * H;               // race time is AEDT = UTC+11
 export const RACES = {
   199: { id: 199, name: '2026', start: Date.UTC(2026, 11, 26, 2), lh: 1154, irc: 1155 },
-  185: { id: 185, name: '2025 (prošla utrka)', start: Date.UTC(2025, 11, 26, 2), lh: 1051, irc: 1052 },
+  185: { id: 185, name: '2025 (prošla utrka)', days: 4, start: Date.UTC(2025, 11, 26, 2), lh: 1051, irc: 1052 },
 };
 export const snapOf = t => new Date(Math.floor(t / M10) * M10 + OFF).toISOString().slice(0, 16).replace(/[-T:]/g, '');
 const loc = s => { const t = Date.parse(s + (/[zZ]|[+-]\d\d:\d\d$/.test(s) ? '' : 'Z')); return t > 0 ? t - OFF : null; };   // race-local date → UTC ms
@@ -19,6 +19,7 @@ export function parseStatus(j, race) {
     const st = p ? p.raceStatus || '' : '', b = { e: e.raceEntryId, lh: c('Line Honours').catPlace || null, irc: c('IRC').catPlace || null, div: c('IRC').division || '', st,
       ret: !!(p && p.isRetired) || /retired/i.test(st), fin: !!(p && p.isFinished) };
     if (p && p.latitude && p.longitude) { b.lat = p.latitude; b.lon = p.longitude; b.sog = num(p.speedOverGround); b.cog = num(p.courseOverGround); b.dtg = p.distanceToGo > 0 ? p.distanceToGo : b.fin ? 0 : toGo(b.lat, b.lon); }
+    if (race && e.raceId && e.raceId !== race.id) continue;   // the ghost of the 2017 record sails along in the feed: we draw it ourselves
     boats.set(b.e, b);
   }
   return { t: Math.max(t, race ? race.start : 0), boats };
@@ -27,7 +28,7 @@ export async function loadStatus(race, t) { const live = t == null, s = parseSta
 // a boat's whole track: a position every 10 minutes from the start
 export function parseTrack(j, race) {
   const o = [];
-  (j || []).forEach((p, i) => { if (p.latitude && p.longitude) { const dtg = p.distanceToGo > 0 ? p.distanceToGo : toGo(p.latitude, p.longitude); o.push({ t: race.start + i * M10, lat: p.latitude, lon: p.longitude, sog: num(p.speedOverGround), cog: num(p.courseOverGround), dtg }); } });
+  (j || []).forEach((p, i) => { if (p.latitude && p.longitude) { const dtg = p.isFinished ? 0 : p.distanceToGo > 0 ? p.distanceToGo : toGo(p.latitude, p.longitude); if (p.isFinished && o.length && !o[o.length - 1].dtg) return; o.push({ t: race.start + i * M10, lat: p.latitude, lon: p.longitude, sog: num(p.speedOverGround), cog: num(p.courseOverGround), dtg }); } });
   return o;
 }
 export const loadTrack = async (race, entry, t) => parseTrack(await get(`${race.id}/entries/${entry}/track/at/${t == null ? 'live' : snapOf(t)}`), race);
@@ -35,13 +36,13 @@ export const loadTrack = async (race, entry, t) => parseTrack(await get(`${race.
 export function parseResults(j, race) {
   return (j || []).map(r => { const cor = loc(r.correctedTime || ''), ela = loc(r.elapsedTime || ''), fin = loc(r.finishDateTime || '');
     return { e: r.raceEntryId, name: r.nameRace, sail: r.sailNumber, place: r.catPlace || null, div: r.divisionName || '', tcf: r.tcf || null, cor: cor > race.start ? cor - race.start : null, ela: ela > race.start ? ela - race.start : null,
-      fin: r.isFinished && fin > race.start ? fin : null, st: r.status || '', where: r.positionDescription || '' }; });
+      fin: r.isFinished ? (fin > race.start ? fin : ela > race.start ? ela : null) : null, st: r.status || '', where: r.positionDescription || '' }; });
 }
 export const loadResults = async (race, cat, t) => parseResults(await get(`${race.id}/categories/${cat}/results/at/${t == null ? 'live' : snapOf(t)}`), race);
 
 // ---------- comparing ----------
 export function at(tr, t) {      // position and distance to go at any moment (linear between two fixes)
-  if (!tr || !tr.length || t < tr[0].t || t > tr[tr.length - 1].t + M10) return null;
+  if (!tr || !tr.length || t < tr[0].t) return null; const z = tr[tr.length - 1]; if (t > z.t + M10) return z.dtg < 0.5 ? { ...z, t, sog: 0 } : null;
   let i = 1; while (i < tr.length && tr[i].t < t) i++;
   const a = tr[i - 1], b = tr[Math.min(i, tr.length - 1)], f = b.t > a.t ? Math.max(0, Math.min(1, (t - a.t) / (b.t - a.t))) : 0, l = k => a[k] == null || b[k] == null ? a[k] : a[k] + (b[k] - a[k]) * f;
   return { t, lat: l('lat'), lon: l('lon'), dtg: l('dtg'), sog: l('sog'), cog: (f < .5 ? a : b).cog };

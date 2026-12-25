@@ -33,6 +33,13 @@ jobs:
           ALADIN_USER: ${{ secrets.ALADIN_USER }}
           ALADIN_PASS: ${{ secrets.ALADIN_PASS }}
         continue-on-error: true
+      # Clock the RSH (/rsh/): the same app for the Sydney Hobart race, filled from the root files; its forecast comes from
+      # the branch rsh-data (own job, RSH prognoza) – here only a copy as a reserve
+      - name: Clock the RSH
+        continue-on-error: true
+        run: |
+          bash tools/rsh/assemble.sh
+          timeout 60 git fetch -q --depth 1 origin rsh-data && git archive FETCH_HEAD models latest.json | tar x -C rsh/data || echo "bez paketa RSH"
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

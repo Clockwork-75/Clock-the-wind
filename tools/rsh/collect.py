@@ -84,9 +84,10 @@ elif len(south) >= max(4, 0.7 * len(chain)): sig('umjereno', 'Južnjak duž cije
 ps, pn = pres(['Gabo Island', 'Mallacoota', 'Green Cape', 'Flinders Island']), pres(['Sydney Airport', 'North Head (Sydney)', 'Bellambi', 'Kiama (Bombo)', 'Port Kembla'])
 if ps and pn and ps - pn >= 4: sig('jako' if ps - pn >= 8 else 'umjereno', 'Gradijent za južnjak uz NSW', f'Tlak kod Gabo Islanda {ps - pn:.1f} hPa viši nego u Sydneyu.')
 if ps and pn and pn - ps >= 4: sig('jako' if pn - ps >= 8 else 'umjereno', 'Gradijent za sjevernjak uz NSW', f'Tlak u Sydneyu {pn - ps:.1f} hPa viši nego kod Gabo Islanda: NE/N vjetar, brza vožnja prema jugu.')
+g34 = sorted([p for p in live_places if p.get('zone') != 'planina' and (p.get('wgust') or 0) >= 34], key=lambda p: -p['wgust'])
+if g34: sig('jako', f'Olujni udari (34+ kn) – {len(g34)} ' + ('mjesto' if len(g34) == 1 else 'mjesta' if len(g34) < 5 else 'mjesta'), ', '.join(f'{p["name"]} {p["wgust"]:.0f}' for p in g34[:8]) + ' kn.')
 for p in live_places:
     if p.get('zone') == 'planina': continue
-    if (p.get('wgust') or 0) >= 34: sig('jako', f'Olujni udari – {p["name"]}', f'{p.get("wspd", 0):.0f} kn, udari {p["wgust"]:.0f} kn.', p['name'])
     if p.get('dp3') is not None and p['dp3'] <= -3: sig('jako' if p['dp3'] <= -5 else 'umjereno', f'Pad tlaka – {p["name"]}', f'{p["dp3"]:+.1f} hPa u 3 h: dolazi fronta ili dolina.', p['name'])
     if p.get('dp3') is not None and p['dp3'] >= 4: sig('umjereno', f'Skok tlaka – {p["name"]}', f'{p["dp3"]:+.1f} hPa u 3 h: fronta je prošla.', p['name'])
     if p.get('dT1') is not None and p['dT1'] <= -4 and isS(p): sig('jako', f'Nagli pad temperature uz južnjak – {p["name"]}', f'{p["dT1"]:+.1f} °C u 1 h: prošao je southerly buster.', p['name'])
@@ -97,7 +98,7 @@ cut("(('bura_kv',", "    A, B_ = group(hi)", """(('jug_nsw', 'Južnjak uz NSW (G
                           ('bass', 'Zapadnjak u Bassovu prolazu (Gippsland − Tasmanija)', ['Wilsons Promontory', 'East Sale', 'Mallacoota', 'Hogan Island'], ['St Helens', 'Eddystone Point', 'Friendly Beaches', 'Swan Island']),
                           ('tas', 'Tasmanija istok (sjever − jug)', ['Flinders Island', 'Swan Island', 'Eddystone Point'], ['Hobart Airport', 'Cape Bruny', 'Maria Island'])):
 """)
-src = src.replace('Clock-the-wind/data/models/points.json', 'Clock-the-wind/rsh/data/models/points.json')
+src = src.replace('https://clockwork-75.github.io/Clock-the-wind/data/models/points.json', 'https://raw.githubusercontent.com/Clockwork-75/Clock-the-wind/rsh-data/models/points.json')
 src = re.sub(r"'note': 'DHMZ izvorni.*?'\}", "'note': 'Bureau of Meteorology (Australija) – izvorna 10-minutna i polusatna mjerenja.'}", src, flags=re.S)
 # 10-minute values are not always on the full hour: the nearest one within 20 min scores the models
 src = src.replace("v = s.get(str(t)) if src in ('amp', 'buoy', 'xml') else at(s, t, tol=20 * 60, key='wspd')", "v = at(s, t, tol=20 * 60, key='wspd')")

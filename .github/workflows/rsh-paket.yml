@@ -1,0 +1,30 @@
+# Clock the RSH – forecast package for the Sydney–Hobart waters (Open-Meteo's open data) → branch rsh-data, every 3 hours.
+# Entirely apart from the Adriatic package ("Prognoza"): it can neither delay nor break it.
+name: RSH prognoza
+on:
+  schedule:
+    - cron: '20 */3 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main, 'claude/**']
+    paths: ['tools/rsh/om_models.py', 'tools/rsh/build_package.mjs', 'tools/rsh/publish_data.sh', '.github/workflows/rsh-paket.yml']
+permissions:
+  contents: write
+concurrency:
+  group: rsh-paket
+  cancel-in-progress: false
+jobs:
+  paket:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Alati
+        run: python3 -m venv /tmp/v && /tmp/v/bin/pip -q install omfiles s3fs numpy scipy eccodes 2>&1 | tail -1
+      - name: Izradi paket
+        run: CTW_PY=/tmp/v/bin/python node tools/rsh/build_package.mjs /tmp/rshdata
+      - name: Objavi na grani rsh-data
+        run: bash tools/rsh/publish_data.sh /tmp/rshdata
+        env: { GITHUB_TOKEN: '${{ secrets.GITHUB_TOKEN }}' }

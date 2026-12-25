@@ -846,7 +846,7 @@ function renderCourseTab() {
   el.querySelector('#btnGoRoute').onclick = () => { setEditing(false); openSheet('routing'); };
 }
 function courseLength() { let d = 0; for (let i = 1; i < course.marks.length; i++) d += distNm(course.marks[i - 1].lat, course.marks[i - 1].lon, course.marks[i].lat, course.marks[i].lon); return d; }
-function zoomCourse() { if (!course.marks.length) return; map.fitBounds(L.latLngBounds(course.marks.map(m => [m.lat, m.lon])).pad(0.35)); }
+function zoomCourse() { if (!course.marks.length) return; if (RSH) { const p = innerWidth <= 700; return map.fitBounds(L.latLngBounds(course.marks.map(m => [m.lat, m.lon])), { paddingTopLeft: [20, p ? 125 : 80], paddingBottomRight: [p ? 20 : 90, p ? 110 : 130] }); } map.fitBounds(L.latLngBounds(course.marks.map(m => [m.lat, m.lon])).pad(0.35)); }
 function defaultStart() { const rg = REGATTAS.find(x => x.id === course.regattaId); if (rg && rg.start) return rg.start; return Math.ceil(Date.now() / 3600000) * 3600000 + 3600000; }
 
 // ---------------- pick forecast area: two taps on opposite corners ----------------
@@ -1994,6 +1994,7 @@ function drawObs() {
   if (!map.hasLayer(obsLayer)) obsLayer.addTo(map);
   const o = state.obs, f = state.wind;
   for (const p of o.places) {
+    if (RSH && p.kind === 'station' && map.getZoom() < 7.5) continue;   // the whole course on the screen: only the lighthouses
     if (p.off) {   // the source does not answer: grey, "ne javlja se od …" in the popup
       L.marker([p.lat, p.lon], { pane: 'routes', icon: L.divIcon({ className: 'obsicon', html: `<div class="obsm ${p.kind} off"><i class="calm"></i><b>–</b></div>`, iconSize: [0, 0] }) })
         .on('click', () => showObs(p)).addTo(obsLayer);
@@ -3292,7 +3293,7 @@ addEventListener('online', netStatus); addEventListener('offline', netStatus); n
   const home = () => { const b = state.set && state.set.bbox; if (settings.mode === 'forecast' && b) map.fitBounds([[b.s, b.w], [b.n, b.e]]); else zoomCourse(); };
   home();
   wxLayer.draw();
-  setTimeout(() => { map.invalidateSize(); if (map.getZoom() < 7) home(); maybeFillWindow(200); }, 600);
+  setTimeout(() => { map.invalidateSize(); if (RSH || map.getZoom() < 7) home(); maybeFillWindow(200); }, 600);
   if (settings.source === 'cloud' && navigator.onLine && (!state.set || state.set.source !== 'cloud')) setTimeout(() => doDownload().catch(() => {}), 1200);
   // a saved cloud forecast older than 3 h: fetch the newer package quietly (routes and view stay)
   else if (settings.source === 'cloud' && navigator.onLine && state.set && Date.now() - (+state.set.created || 0) > 3 * 3600000)

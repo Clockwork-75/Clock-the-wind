@@ -363,7 +363,9 @@ export const CLOUD_MODELS = [
 ];
 if (RSH) CLOUD_MODELS.splice(0, CLOUD_MODELS.length, ...MODEL_INFO);
 CLOUD_MODELS.filter(m => m.color).forEach(registerModel);
-const cloudBase = cloudUrl => { const onPages = /github\.io$/.test(location.hostname); return onPages ? new URL('data/', location.href.replace(/[^/]*$/, '')).href : (cloudUrl || CLOUD_DEFAULT).replace(/[^/]*$/, ''); };
+// Clock the RSH: its package is built by its own job and kept on the branch rsh-data (the copy next to the app is the reserve)
+const RSH_DATA = 'https://raw.githubusercontent.com/Clockwork-75/Clock-the-wind/rsh-data/';
+const cloudBase = cloudUrl => { if (RSH && /github\.io$/.test(location.hostname)) return RSH_DATA; const onPages = /github\.io$/.test(location.hostname); return onPages ? new URL('data/', location.href.replace(/[^/]*$/, '')).href : (cloudUrl || CLOUD_DEFAULT).replace(/[^/]*$/, ''); };
 async function fetchGz(url, native) {
   let r = null;
   try { r = await fetch(url + (url.includes('?') ? '&' : '?') + 't=' + Date.now(), { cache: 'no-store' }); } catch { r = null; }
@@ -375,8 +377,9 @@ async function fetchGz(url, native) {
   return buf;
 }
 export async function fetchCloudModels(cloudUrl, ids, native, progress = () => {}) {
-  const base = cloudBase(cloudUrl);
+  let base = cloudBase(cloudUrl);
   let index;
+  if (RSH && base === RSH_DATA && !(await fetch(base + 'models/index.json?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok).catch(() => false))) base = new URL('data/', location.href.replace(/[^/]*$/, '')).href;
   try { index = JSON.parse(new TextDecoder().decode(await fetchGz(base + 'models/index.json', native))); }
   catch { return fetchCloudPackage(cloudUrl, native, progress); }   // older package without single models: the whole one
   const have = index.models.map(m => m.id);

@@ -1,14 +1,47 @@
 # Clock the RSH – one weather model for the Sydney–Hobart waters from Open-Meteo's open data on S3 (CC BY 4.0): native
 # resolution, only the needed blocks of every hourly .om file are read. Written for build_package.mjs in the same 'CTWN'
 # format as tools/cloud/icon_native.py (south row first).   om_models.py <model> <t0 ms> <t1 ms> <s> <n> <w> <e> <out>
-import sys, json, struct, time, urllib.request, datetime as dt, bz2
-import numpy as np, fsspec
+import sys, json, struct, time, threading, urllib.request, datetime as dt, bz2
+import numpy as np
 from omfiles import OmFileReader as R
 from concurrent.futures import ThreadPoolExecutor
 M = sys.argv[1]; t0, t1 = int(sys.argv[2]) / 1000, int(sys.argv[3]) / 1000; S, N, W, E = map(float, sys.argv[4:8]); OUT = sys.argv[8]
 B = 'https://openmeteo.s3.amazonaws.com/data_spatial/'; T0 = time.time()
 log = lambda *a: print(M, f'{time.time() - T0:.0f}s', *a, file=sys.stderr, flush=True)
-fs = fsspec.filesystem('s3', anon=True, config_kwargs={'max_pool_connections': 128, 'retries': {'max_attempts': 8}})
+class Http:
+    """The little of fsspec that omfiles needs, over pooled HTTPS. The names and offsets of the variables stand at the end of
+    the file: that tail is fetched once, otherwise the search for one variable costs a request for every other one."""
+    TAIL = 131072
+    def __init__(self, base='https://openmeteo.s3.amazonaws.com/', pool=None):
+        import urllib3
+        self.b = base; self.p = pool or urllib3.PoolManager(num_pools=2, maxsize=80, block=True, timeout=urllib3.Timeout(connect=10, read=30), retries=urllib3.Retry(5, backoff_factor=.3, status_forcelist=(429, 500, 502, 503)))
+        self.n = 0; self.bytes = 0; self.tail = {}; self.lock = threading.Lock()
+    def _get(self, path, rng):
+        q = self.p.request('GET', self.b + path.removeprefix('openmeteo/'), headers={'Range': 'bytes=' + rng}); self.n += 1; self.bytes += len(q.data)
+        if q.status != 206: raise IOError(f'{q.status} {path} {rng}')
+        return q
+    def _tail(self, path):
+        t = self.tail.get(path)
+        if t is None:
+            q = self._get(path, f'-{self.TAIL}'); size = int(q.headers['Content-Range'].split('/')[1]); t = self.tail[path] = (size, size - len(q.data), q.data)
+        return t
+    def drop(self, path): self.tail.pop(path, None)
+    def size(self, path): return self._tail(path)[0]
+    def info(self, path, **k): return {'name': path, 'size': self.size(path), 'type': 'file'}
+    def cat_file(self, path, start=None, end=None, **k):
+        size, a, buf = self._tail(path); start = start or 0; end = size if end is None else end
+        return buf[start - a:end - a] if start >= a else self._get(path, f'{start}-{end - 1}').data
+fs = Http()
+IDX = {}   # where a variable stood in the previous file: the order hardly ever changes
+def child(r, src, k):
+    i = IDX.get((src, k))
+    if i is not None and i < r.num_children:
+        c = r.get_child_by_index(i)
+        if c.name == k: return c
+    for i in range(r.num_children):
+        c = r.get_child_by_index(i)
+        if c.name == k: IDX[src, k] = i; return c
+    raise ValueError(k)
 UV = {'wind_u_component_10m': 'U', 'wind_v_component_10m': 'V'}; SD = {'wind_speed_10m': 'ws', 'wind_direction_10m': 'wd'}
 G, P, C, PR = {'wind_gusts_10m': 'gust'}, {'pressure_msl': 'mslp'}, {'cape': 'cape'}, {'precipitation': 'precip'}
 TH = {'temperature_2m': 't2', 'relative_humidity_2m': 'rh'}
@@ -82,7 +115,7 @@ for src, g, want in CFG[M]:
     log(src, 'run', rt, len(vts), 'sati,', list(have.values()))
     if M in ('currents',): vts = [v for v in vts if int(v[11:13]) % 3 == 0]
     if g is None: g = reg(-90, -180, .15, .15)
-    r0 = retry(lambda: R.from_fsspec(fs, url(src, rt, vts[0]))); shp = r0.get_child_by_name(next(iter(have))).shape
+    r0 = retry(lambda: R.from_fsspec(fs, url(src, rt, vts[0]))); shp = child(r0, src, next(iter(have))).shape
     if M == 'gem': log('oblik', shp); g = reg(-90, -180, 180 / (shp[0] - 1), 360 / shp[1])
     sl, conv, la, lo = plan(g, shp)
     if grid is None:
@@ -90,16 +123,16 @@ for src, g, want in CFG[M]:
     else:
         same = False; yy = np.clip((GLA - la[0]) / (la[1] - la[0]), 0, len(la) - 1.001); xx = np.clip((GLO - lo[0]) / (lo[1] - lo[0]), 0, len(lo) - 1.001); yi, xi = yy.astype(int), xx.astype(int); fy, fx = (yy - yi)[:, None], (xx - xi)[None]
     def one(vt):
-        r = R.from_fsspec(fs, url(src, rt, vt)); o = {}
+        u = url(src, rt, vt); r = R.from_fsspec(fs, u); o = {}
         for k, name in have.items():
-            try: a = np.asarray(r.get_child_by_name(k)[sl], 'f4')
+            try: a = np.asarray(child(r, src, k)[sl], 'f4')
             except ValueError: continue   # not in every step (gusts, rain at the start of a run)
             a = conv(a)
             if not same: a = a[yi][:, xi] * (1 - fy) * (1 - fx) + a[yi + 1][:, xi] * fy * (1 - fx) + a[yi][:, xi + 1] * (1 - fy) * fx + a[yi + 1][:, xi + 1] * fy * fx
             o[name] = a
-        return vt, o
-    with ThreadPoolExecutor(64) as ex: res = list(ex.map(lambda v: retry(one, v), vts))
-    log('pročitano')
+        fs.drop(u); return vt, o
+    with ThreadPoolExecutor(48) as ex: res = list(ex.map(lambda v: retry(one, v), vts))
+    log(f'pročitano: {fs.n} zahtjeva, {fs.bytes / 1e6:.1f} MB')
     for vt, o in res:
         t = iso(vt); prev = [x for x in allt if x < t]; dh = (t - prev[-1]) / 3600 if prev else 1
         if 'ws' in o and 'wd' in o: a = np.radians(o.pop('wd')); s = o.pop('ws'); o['U'], o['V'] = -s * np.sin(a), -s * np.cos(a)

@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main, 'claude/**']
-    paths: ['tools/rsh/collect.py', 'tools/rsh/stations.json', '.github/workflows/rsh-mjerenja.yml']
+    paths: ['tools/rsh/collect.py', 'tools/rsh/accuracy.mjs', 'js/accuracy.js', 'tools/rsh/stations.json', '.github/workflows/rsh-mjerenja.yml']
 permissions:
   contents: write
 concurrency:
@@ -22,9 +22,14 @@ jobs:
         run: |
           git fetch --depth 1 origin obs-rsh 2>/dev/null && git worktree add obsdata origin/obs-rsh 2>/dev/null || mkdir -p obsdata
           python3 tools/rsh/collect.py obsdata
+      - name: Točnost prognoza (postaje i flota)
+        continue-on-error: true
+        run: |
+          mkdir -p /tmp/d && git fetch -q --depth 1 origin rsh-data && git archive FETCH_HEAD | tar x -C /tmp/d
+          timeout 240 node tools/rsh/accuracy.mjs /tmp/d obsdata
       - name: Spremi na granu obs-rsh
         run: |
-          cd obsdata && rm -rf .git_tmp && mkdir .git_tmp && cp obs.json history.json archive.json verif.json moja_log.json mos.json .git_tmp/ && cd .git_tmp
+          cd obsdata && rm -rf .git_tmp && mkdir .git_tmp && cp obs.json history.json archive.json verif.json moja_log.json mos.json .git_tmp/ && { [ -f acc.json ] && cp acc.json .git_tmp/ || true; } && cd .git_tmp
           git init -q && git checkout -q -b obs-rsh && git add .
           git -c user.name=ctw-ci -c user.email=ci@users.noreply.github.com commit -qm "mjerenja $(date -u +%FT%TZ)"
           git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" obs-rsh

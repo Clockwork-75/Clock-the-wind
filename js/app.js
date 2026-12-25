@@ -20,6 +20,7 @@ playIntro();
 
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
+let accUi = null;    // Clock the RSH: which forecast is closest to reality (js/acctab.js)
 let TZ = 'Europe/Zagreb';   // Clock the RSH can switch to Hobart time
 const DAYS = ['ned', 'pon', 'uto', 'sri', 'čet', 'pet', 'sub'];
 
@@ -195,7 +196,8 @@ const fmtTime = (t, withDay = true) => {
   const dayIdx = new Date(d.toLocaleString('en-US', { timeZone: TZ })).getDay();
   return (withDay ? `${DAYS[dayIdx]} ${g('day')}.${g('month')}. ` : '') + `${g('hour')}:${g('minute')}`;
 };
-const fmtEta = t => RSH ? fmtTime(t).replace(/^(\S+) \S+ /, '$1 ') : fmtTime(t, false);   // days at sea: the day belongs to the arrival ("ned 22:45")
+const tzName = () => TZ === 'Australia/Hobart' ? 'AEDT' : 'CET';   // Clock the RSH: the race is at the end of December
+const fmtEta = (t, bare) => RSH ? fmtTime(t).replace(/^(\S+) \S+ /, '$1 ') + (bare ? '' : ' ' + tzName()) : fmtTime(t, false);   // days at sea: the day belongs to the arrival ("ned 22:45")
 // a date that may be long ago ("ne javlja se od 24.06. 08:00"; the year only when it is not this year)
 const fmtDate = t => { const p = new Intl.DateTimeFormat('hr-HR', { timeZone: TZ, day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date(t)); const g = k => (p.find(x => x.type === k) || {}).value; return `${g('day')}.${g('month')}.${g('year') !== String(new Date().getFullYear()) ? g('year') + '.' : ''} ${g('hour')}:${g('minute')}`; };
 // model run time, shown in local (Croatian) time like every other time in the app – e.g. the 00z run is "09.11. 01h"
@@ -386,6 +388,7 @@ function selectModel(id) {
   state.wind = withFallback(state.set, id);
   renderChips(); redraw(); updatePointCard();
   if (state.ovObs) drawObs();
+  if (accUi) accUi.modelChanged();
 }
 function renderChips() {
   const el = $('#modelChips');
@@ -520,7 +523,7 @@ function setTime(t, fromSlider = false) {
   const s = state.set; if (!s) return;
   state.time = Math.max(s.times[0], Math.min(s.times[s.times.length - 1], t));
   if (!fromSlider) $('#tlSlider').value = Math.round((state.time - s.times[0]) / STEP);
-  $('#tlTime').textContent = fmtTime(state.time) + (RSH && TZ !== 'Australia/Hobart' ? ` · ${auTime(state.time)} AEDT` : '');
+  $('#tlTime').textContent = fmtTime(state.time) + (RSH ? ' ' + tzName() + (TZ !== 'Australia/Hobart' ? ` · ${auTime(state.time)} AEDT` : '') : '');
   const m = modelById(state.modelId);
   const run = state.wind && state.wind.run;
   const st = raceStart(), rel = (state.time - st) / 3600000;
@@ -735,7 +738,7 @@ function openSheet(tab) {
   $('#sheet').classList.remove('hidden');
   $$('.tabs [data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
   $$('.tabbody').forEach(b => b.classList.toggle('on', b.id === 'tab-' + tab));
-  ({ course: renderCourseTab, routing: renderRoutingTab, compare: renderCompareTab, analysis: renderAnalysisTab, data: renderDataTab, settings: renderSettingsTab, race: () => raceUi && raceUi.render() })[tab]();
+  ({ course: renderCourseTab, routing: renderRoutingTab, compare: renderCompareTab, analysis: renderAnalysisTab, data: renderDataTab, settings: renderSettingsTab, race: () => raceUi && raceUi.render(), acc: () => accUi && accUi.render() })[tab]();
 }
 $$('.tabs [data-tab]').forEach(b => b.onclick = () => openSheet(b.dataset.tab));
 // 7.2: closing the panel no longer ends "add marks" – the floating bar on the map stays until "Gotovo"
@@ -2643,11 +2646,11 @@ function renderCompareTab() {
   const spread = ok.length > 1 ? (ok[ok.length - 1].eta - ok[0].eta) / 3600000 : 0;
   el.innerHTML = `
     ${ideal ? `<div class="ideal"><span class="dot" style="background:${mcol(ideal.model)}"></span><div><b>★ Idealna ruta: ${modelById(ideal.model).name}</b><br><small>najbrža od svih modela · ${fmtDur(ideal.stats.hours)} · cilj ${fmtEta(ideal.eta)}</small></div></div>` : ''}
-    ${rid && state.routes[rid] && state.routes[rid].ok ? `<div class="ideal real"><span class="dot" style="background:${mcol(rid)}"></span><div><b>◉ Najbliža stvarnosti: ${modelById(rid).name}</b><br><small>${rid === (ideal && ideal.model) ? 'ujedno i najbrža' : `cilj ${fmtEta(state.routes[rid].eta)} · +${fmtDur((state.routes[rid].eta - bestEta) / 3600000)} za idealnom`} · ${realityChecks().length} provjera</small></div></div>` : ''}
+    ${rid && state.routes[rid] && state.routes[rid].ok ? `<div class="ideal real"><span class="dot" style="background:${mcol(rid)}"></span><div><b>◉ Najbliža stvarnosti: ${modelById(rid).name}</b><br><small>${rid === (ideal && ideal.model) ? 'ujedno i najbrža' : `cilj ${fmtEta(state.routes[rid].eta)} · +${fmtDur((state.routes[rid].eta - bestEta) / 3600000)} za idealnom`} · ${realityChecks().length ? `${realityChecks().length} provjera` : 'po postajama i floti'}</small></div></div>` : ''}
     ${ok.length > 1 ? `<div class="seg"><button data-rv="all" class="${settings.routeView !== 'one' ? 'on' : ''}">Sve rute</button><button data-rv="one" class="${settings.routeView === 'one' ? 'on' : ''}">Samo odabrana</button></div>` : ''}
-    <table class="cmp"><tr><th>Model</th><th>Cilj</th><th>Zaostatak</th>${sc.length ? '<th>Stvarnost</th>' : ''}<th>Odstup.</th><th>nm</th><th>Ø kn</th><th>T/G</th></tr>
+    <table class="cmp"><tr><th>Model</th><th>Cilj${RSH ? `<br><small>${tzName()}</small>` : ''}</th><th>Zaostatak</th>${sc.length ? '<th>Stvarnost</th>' : ''}<th>Odstup.</th><th>nm</th><th>Ø kn</th><th>T/G</th></tr>
     ${ok.map(r => { const m = modelById(r.model), s = r.stats, d = deviation(r, ideal); return `<tr data-id="${r.model}" class="${r.model === state.selected ? 'sel' : ''}">
-      <td><span class="dot" style="background:${mcol(m.id)}"></span>${r === ideal ? '★ ' : ''}${r.model === rid ? '◉ ' : ''}${m.name}${r.overPolar ? ' <span title="Vjetar iznad granice polara" style="color:var(--warn,#f2a03d)">⚠</span>' : ''}</td><td class="${r === ideal ? 'best' : ''}">${fmtEta(r.eta)}</td>
+      <td><span class="dot" style="background:${mcol(m.id)}"></span>${r === ideal ? '★ ' : ''}${r.model === rid ? '◉ ' : ''}${m.name}${r.overPolar ? ' <span title="Vjetar iznad granice polara" style="color:var(--warn,#f2a03d)">⚠</span>' : ''}</td><td class="${r === ideal ? 'best' : ''}">${fmtEta(r.eta, true)}</td>
       <td>${r === ideal ? '<b>idealna</b>' : '+' + fmtDur((r.eta - bestEta) / 3600000)}</td>
       ${sc.length ? (x => `<td>${x ? `${x.wind ? '±' + x.wind.vec.toFixed(1) + ' kn' : '±' + x.speed.pct.toFixed(0) + ' %'}<br><small>${trendTxt(x.trend)}</small>` : '–'}</td>`)(scOf(r.model)) : ''}
       <td>${r === ideal ? '–' : `do ${d.max.toFixed(1)} nm<br><small style="color:var(--muted)">Ø ${d.mean.toFixed(1)}</small>`}</td>
@@ -3180,7 +3183,7 @@ function realityScores() {
   return out;
 }
 // ◉ the model closest to reality (needs at least two pieces of evidence)
-const realId = () => { const r = realityScores(); return r.length && r[0].n >= 2 ? r[0].id : null; };
+const realId = () => { const r = realityScores(); return r.length && r[0].n >= 2 ? r[0].id : accUi && !r.length ? accUi.best() : null; };   // RSH: without your own checks, the stations and the fleet judge
 const trendTxt = t => t > 0 ? '<span class="early" title="zadnja provjera bolja od prijašnjih">↑ približava se</span>' : t < 0 ? '<span class="late" title="zadnja provjera lošija od prijašnjih">↓ udaljava se</span>' : '<span class="muted">→</span>';
 function realityHtml(compact = false) {
   const ch = realityChecks(), sc = realityScores(), rid = realId(), ideal = idealId();
@@ -3271,9 +3274,11 @@ addEventListener('online', netStatus); addEventListener('offline', netStatus); n
   await kv.del('routes:saved').catch(() => {});
   if (RSH) try {
     const { initRace } = await import('./racetab.js');
-    raceUi = initRace({ L, map, state, settings, kv, saveSettings, toast, fmtTime, fmtDur, modelById, mcol, escH, getWorkers, selectBoat, runRouting, setTime, okRoutes, routeAt, boats: () => boats,
+    raceUi = initRace({ L, map, state, settings, kv, saveSettings, toast, fmtTime, tzName, fmtDur, modelById, mcol, escH, getWorkers, selectBoat, runRouting, setTime, okRoutes, routeAt, boats: () => boats,
       routeOpts: b => ({ efficiency: settings.efficiency / 100, tackPenaltySec: settings.tackPenaltySec, gybePenaltySec: settings.gybePenaltySec, useCurrents: settings.useCurrents, wavePenalty: settings.wavePenalty, ...longOpts(b) }) });
     window.ctw.race = raceUi; const fr = $('#fabRace'); if (fr) fr.onclick = () => openSheet('race');
+    const { initAcc } = await import('./acctab.js');
+    accUi = initAcc({ state, settings, saveSettings, fmtTime: t => `${fmtTime(t)} ${tzName()}`, modelById, mcol, escH, loadObs, selectModel, openSheet, boats: () => boats, changed: () => { if (okRoutes().length) drawRoutes(); } }); window.ctw.acc = accUi;
   } catch (e) { noteErr(e); }
   if (set) useSet(set); else renderChips();
   if (set) await showSavedRoutes();   // routes come back only if you saved them for this regatta

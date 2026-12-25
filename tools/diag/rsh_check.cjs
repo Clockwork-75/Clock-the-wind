@@ -14,12 +14,12 @@ const DEV = { iphone: { viewport: { width: 393, height: 760 }, deviceScaleFactor
   await g.click('#fabRace'); await g.waitForTimeout(600); await g.screenshot({ path: `shots/${D}-2.png` });
   await g.selectOption('[data-race]', '185'); await g.waitForTimeout(3500); await g.evaluate(() => ctw.race.seek(Date.UTC(2025, 11, 27, 8))); await g.waitForTimeout(2500);
   L((await g.evaluate(() => document.querySelector('#tab-race').innerText)).split('Ø 6 h')[1].slice(0, 420).replace(/\n/g, ' | ')); await g.screenshot({ path: `shots/${D}-3.png` });
-  await g.click('[data-v=cmp]'); await g.waitForTimeout(2500); await g.screenshot({ path: `shots/${D}-4.png` });
+  await g.click('[data-only="1"]'); await g.waitForTimeout(500); L('na karti samo odabrani', await g.evaluate(() => document.querySelectorAll('.rshboat').length)); await g.click('[data-only="0"]'); await g.waitForTimeout(500); L('svi', await g.evaluate(() => document.querySelectorAll('.rshboat').length)); await g.click('[data-v=cmp]'); await g.waitForTimeout(2500); await g.screenshot({ path: `shots/${D}-4.png` });
   L('kraj', (await g.evaluate(async () => { await ctw.race.seek(null); return [...ctw.race.R.snap.boats.values()].filter(b => b.fin).length; })), 'brodova u cilju');
   // the whole fleet, forecast
-  await g.selectOption('[data-race]', '199'); await g.waitForTimeout(800); await g.click('[data-v=sim]'); t = Date.now(); await g.click('[data-sim=all]');
+  await g.selectOption('[data-race]', '199'); await g.waitForTimeout(800); await g.click('[data-v=sim]'); t = Date.now(); await g.waitForTimeout(1500); L('oblak', JSON.stringify(await g.evaluate(() => ctw.race.R.cloud && Object.entries(ctw.race.R.cloud.models).map(([k, m]) => k + ' ' + Object.keys(m.boats).length)))); await g.screenshot({ path: `shots/${D}-5.png` }); await g.evaluate(() => document.querySelectorAll('#tab-race details').forEach(d => d.open = true)); await g.click('[data-sim=sel]');
   await g.waitForFunction(() => ctw.race.R.simRun == null && ctw.race.R.sims, null, { timeout: 150000 }).catch(e => err.push('SIM ' + e.message));
-  L('flota', Date.now() - t, 'ms', (await g.evaluate(() => document.querySelector('#tab-race').innerText.slice(150, 900))).replace(/\n/g, ' | ')); await g.screenshot({ path: `shots/${D}-5.png` });
+  L('flota', Date.now() - t, 'ms', (await g.evaluate(() => document.querySelector('#tab-race').innerText.slice(150, 900))).replace(/\n/g, ' | '));
   // our own route by all models
   t = Date.now(); await g.evaluate(() => ctw.fn.runRouting(ctw.state.set.models.filter(id => !id.startsWith('clockw')))); L('routing', Date.now() - t, 'ms', JSON.stringify(await g.evaluate(() => Object.entries(ctw.state.routes || {}).map(([k, r]) => [k, r && r.eta ? new Date(r.eta).toISOString().slice(5, 16) : r && (r.error || Object.keys(r).slice(0, 6))]))));
   await g.waitForTimeout(800); await g.screenshot({ path: `shots/${D}-6.png` });

@@ -9,12 +9,12 @@ async function run(b, base, tag) {
   o.regattas = await g.evaluate(async () => (await import(location.origin + '/js/courses.js')).REGATTAS.map(r => r.id + ':' + r.name).join('|'));
   o.boats = await g.evaluate(() => { ctw.fn.openSheet('course'); return document.querySelector('#sheet').innerText.length; });
   const start = Math.ceil(Date.now() / 3.6e6) * 3.6e6 + 3.6e6; o.routes = {};
-  for (const rg of ['jabuka', await g.evaluate(() => [...document.querySelectorAll('#regSel option')].map(x => x.value).filter(v => v && v !== 'jabuka')[0])]) {
-    await g.selectOption('#regSel', rg); await g.waitForTimeout(400);
+  for (const rg of ['jabuka', 'viska']) {
+    await g.evaluate(() => { document.querySelector('#sheet').classList.remove('hidden'); ctw.fn.openSheet('course'); }); await g.waitForTimeout(400); await g.selectOption('#regSel', rg); await g.waitForTimeout(400);
     o.routes[rg] = await g.evaluate(async t => { ctw.course.start = t; await ctw.fn.runRouting(ctw.state.set.models.filter(id => !id.startsWith('clockw'))); const r = ctw.state.routes; return Object.fromEntries([...(r instanceof Map ? r.entries() : Object.entries(r || {}))].map(([k, v]) => [k, JSON.stringify(v, (kk, x) => typeof x === 'number' ? +x.toFixed(5) : /ms$|calc|took|elapsedMs/i.test(kk) ? undefined : x).length + ':' + (v.eta || v.arrive || (v.path && v.path.length && v.path[v.path.length - 1].t) || '?')])); }, start);
   }
   await g.waitForTimeout(500); await g.screenshot({ path: `shots/jadran-${tag}.png` }); o.err = err; o.rsh = rsh.filter(u => !/js\/rsh\.js/.test(u)); await c.close(); return o;
 }
 (async () => { const b = await pw.webkit.launch(); const [n, s] = await Promise.all([run(b, process.argv[2], 'novo'), run(b, process.argv[3], 'staro')]); let bad = 0;
   for (const k of Object.keys(n)) { const A = JSON.stringify(n[k]), B = JSON.stringify(s[k]); const same = A === B; if (!same) bad++; console.log(same ? 'ISTO ' : 'RAZLIKA', k, A.slice(0, 700), same ? '' : '\n   staro: ' + B.slice(0, 700)); }
-  console.log(bad ? `JADRAN: ${bad} razlika` : 'JADRAN: sve isto'); await b.close(); })().catch(e => { console.log('PAD', e.message); process.exit(1); });
+  console.log(bad ? `JADRAN: ${bad} razlika` : 'JADRAN: sve isto'); await b.close(); })().catch(e => { console.log('PAD', e.stack); process.exit(1); });

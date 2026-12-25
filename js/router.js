@@ -17,6 +17,9 @@ export function route({ wind, marine, polar, mask, marks, startTime, opts = {}, 
     // 'both' = every leg routed with 'sea' and with 'classic' separately, the earlier arrival is kept,
     // 'best' = every leg routed with all three ('sea', 'classic', 'hybrid'), the earliest arrival is kept
     prune: 'best',
+    // long offshore races (Clock the RSH): the time step follows the length of the leg, sectors no finer than secMin,
+    // headings only within headSpan of the mark on long legs
+    long: false, secMin: 0.3, headSpan: 180,
     ...opts,
   };
   const tEnd = wind.validUntil || wind.times[wind.times.length - 1];
@@ -82,19 +85,20 @@ export function route({ wind, marine, polar, mask, marks, startTime, opts = {}, 
 
   function runLeg(from, tgt, t0, sign0, prune, pg = [0, 1]) {
     const iso = [];
-    const dt = o.dtMin * 60000;
     const distTotal = distNm(from.lat, from.lon, tgt.lat, tgt.lon);
+    const dtMin = !o.long ? o.dtMin : distTotal < 4 ? 3 : distTotal < 20 ? 6 : distTotal < 70 ? 10 : o.dtMin;
+    const dt = dtMin * 60000, span = o.long && distTotal > 70 ? o.headSpan : 180;
     const sea = seaField(mask, from, tgt);            // shortest distance to the mark *by water* (around islands)
     const seaOrigin = sea.at(from.lat, from.lon);
     let front = [{ lat: from.lat, lon: from.lon, t: t0, parent: null, sign: sign0, hdg: null }];
-    const maxSteps = Math.ceil(o.maxHours * 60 / o.dtMin);
+    const maxSteps = Math.ceil(o.maxHours * 60 / dtMin);
     let best = null;
     for (let step = 0; step < maxSteps; step++) {
       const tn = t0 + (step + 1) * dt;
       if (tn > tEnd) return { ok: false, error: 'Prognoza završava prije dolaska na cilj – produži prognozu ili pomakni start.' };
       // sector width adapts to the frontier radius so neighbouring kept points stay ~0.35 nm apart
       const avgR = front.reduce((a, c) => a + (c.dS || 0), 0) / Math.max(1, front.length);
-      const secDeg = Math.min(o.sectorDeg, Math.max(0.3, (0.35 / Math.max(0.3, avgR)) / D2R));
+      const secDeg = Math.min(o.sectorDeg, Math.max(o.secMin, (0.35 / Math.max(0.3, avgR)) / D2R));
       const nb = Math.ceil(360 / secDeg);
       const buckets = new Array(nb);
       const all = [];
@@ -112,12 +116,13 @@ export function route({ wind, marine, polar, mask, marks, startTime, opts = {}, 
           const bsp = polar.speed(Math.abs(twa), w.tws) * o.efficiency * waveFactor(hs, Math.abs(twa));
           const vx = bsp * Math.sin(toT * D2R) + cu, vy = bsp * Math.cos(toT * D2R) + cvv;
           const sog = Math.hypot(vx, vy);
-          if (bsp > 0.3 && sog * o.dtMin / 60 >= dT && !segmentHitsLand(mask, p.lat, p.lon, tgt.lat, tgt.lon)) {
+          if (bsp > 0.3 && sog * dtMin / 60 >= dT && !segmentHitsLand(mask, p.lat, p.lon, tgt.lat, tgt.lon)) {
             const eta = p.t + dT / sog * 3600000;
             if (!best || eta < best.eta) best = { eta, node: { lat: tgt.lat, lon: tgt.lon, t: eta, parent: p, hdg: toT, sign: Math.sign(twa) || p.sign } };
           }
         }
         for (let h = 0; h < 360; h += o.headingStep) {
+          if (span < 180 && Math.abs(angDiff(h, toT)) > span) continue;
           const twa = angDiff(h, w.twd);
           const atwa = Math.abs(twa);
           let bsp = polar.speed(atwa, w.tws) * o.efficiency * waveFactor(hs, atwa);
@@ -125,10 +130,10 @@ export function route({ wind, marine, polar, mask, marks, startTime, opts = {}, 
           const sign = Math.sign(twa) || 1;
           let lost = 0;
           if (p.sign && sign !== p.sign) lost = (atwa < 90 ? o.tackPenaltySec : o.gybePenaltySec);
-          const frac = Math.max(0, 1 - lost / (o.dtMin * 60));
+          const frac = Math.max(0, 1 - lost / (dtMin * 60));
           const vx = bsp * Math.sin(h * D2R) + cu, vy = bsp * Math.cos(h * D2R) + cvv;
           const sog = Math.hypot(vx, vy), cog = (Math.atan2(vx, vy) / D2R + 360) % 360;
-          const nm = sog * o.dtMin / 60 * frac;
+          const nm = sog * dtMin / 60 * frac;
           const [lat, lon] = move(p.lat, p.lon, cog, nm);
           // passing close to the target during this step counts as arrival
           const brgS = bearing(from.lat, from.lon, lat, lon);
@@ -174,15 +179,17 @@ export function route({ wind, marine, polar, mask, marks, startTime, opts = {}, 
       }
       // always also keep the points closest to the mark by water (harbour entrances, narrow channels)
       const kept = new Set(next);
-      all.sort((x, y) => x.sea - y.sea);
-      for (let k = 0, added = 0; k < all.length && added < 30; k++) {
-        const c = all[k]; if (kept.has(c)) continue;
+      let near = all;
+      if (o.long) { let m = Infinity; for (const c of all) if (c.sea < m) m = c.sea; near = all.filter(c => c.sea < m + 0.6); }
+      near.sort((x, y) => x.sea - y.sea);
+      for (let k = 0, added = 0; k < near.length && added < 30; k++) {
+        const c = near[k]; if (kept.has(c)) continue;
         if (!segmentHitsLand(mask, c.parent.lat, c.parent.lon, c.lat, c.lon) && !isLand(mask, c.lat, c.lon)) { next.push(c); kept.add(c); added++; k += 3; }
       }
       if (!next.length) return { ok: false, error: withWind ? 'Nema prolaza – sve opcije udaraju u kopno ili nema vjetra.' : 'Model ne pokriva ovo područje (nema vjetra na poziciji broda) – odaberi drugi model.' };
       // drop points that are clearly going backwards (much farther from target than start)
       front = next.filter(c => c.sea < seaOrigin * 1.25 + 12);
-      if ((step + 1) % Math.max(1, Math.round(60 / o.dtMin)) === 0) {
+      if ((step + 1) % Math.max(1, Math.round(60 / dtMin)) === 0) {
         // isochrone as polyline pieces: break where neighbours are far apart (islands, pruned sectors)
         const pts = front.slice().sort((a, b) => bearing(from.lat, from.lon, a.lat, a.lon) - bearing(from.lat, from.lon, b.lat, b.lon));
         const avgR = pts.reduce((a, c) => a + (c.dS || 0), 0) / Math.max(1, pts.length);

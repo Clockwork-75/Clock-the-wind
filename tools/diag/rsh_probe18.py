@@ -1,5 +1,6 @@
 # data for the test of the live correction (nowcast): archived short-range forecasts at every measuring place for the days we have,
 # and 90 days of airport reports (Iowa State archive) with the forecasts at the same places. Printed packed into the log.
+import subprocess, sys; subprocess.run([sys.executable, '-m', 'pip', 'install', '--quiet', 'numpy'], check=True)
 import base64, csv, datetime as dt, io, json, subprocess, time, urllib.parse, urllib.request, zlib
 import numpy as np
 UA = {'User-Agent': 'Mozilla/5.0 (chart relief builder)'}

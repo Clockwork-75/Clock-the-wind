@@ -1,0 +1,18 @@
+# Clock the Wind – builds the relief pictures (tools/build_relief.py) and puts them on the same work branch; runs only when the builder changes.
+name: Reljef
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['tools/build_relief.py']
+permissions:
+  contents: write
+jobs:
+  reljef:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install --quiet numpy scipy pillow && python3 tools/build_relief.py
+      - run: |
+          git add data/relief*
+          git -c user.name=ctw-ci -c user.email=ci@users.noreply.github.com commit -qm "reljef: izrađene slike" && git push -q origin HEAD || echo bez promjene

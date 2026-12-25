@@ -9,13 +9,13 @@ const ASSETS = [
   'data/landmask.bin', 'data/coast.json', 'data/names.json', 'data/world.json', 'data/depth.bin.gz', 'data/polar_melges40.csv',
   'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-512.png',
 ];
-// relief pictures: kept apart from the shell, so a new version does not download them again; the app works without them
-const RELIEF = 'ctw-relief-v1', RELIEF_IDX = 'data/relief/index.json';
+// relief pictures (the finest level r10 is kept as it is seen): kept apart from the shell, so a new version does not download them again; the app works without them
+const RELIEF = 'ctw-relief-v2', RELIEF_IDX = 'data/relief/index.json';
 const fetchRelief = async () => {
   const c = await caches.open(RELIEF); if (!(await c.match(RELIEF_IDX))) await c.add(RELIEF_IDX);
   const x = await (await c.match(RELIEF_IDX)).json();
   const lev = (p, l) => l.map(t => `${p}_${t[0]}_${t[1]}`), left = [];
-  for (const n of ['eu', 'ad', ...lev('s8', x.sea), ...lev('r8', x.tiles[8]), ...lev('r9', x.tiles[9]), ...lev('r10', x.tiles[10]), ...lev('r6', x.tiles[6])]) if (!(await c.match(`data/relief/${n}.webp`))) left.push(`data/relief/${n}.webp`);
+  for (const n of ['eu', 'ad', ...lev('s8', x.sea), ...lev('r8', x.tiles[8]), ...lev('r9', x.tiles[9]), ...lev('r6', x.tiles[6])]) if (!(await c.match(`data/relief/${n}.webp`))) left.push(`data/relief/${n}.webp`);
   const next = async () => { while (left.length) { const u = left.shift(); try { await c.add(u); } catch { return; } } };   // no signal: the rest another time
   await Promise.all([next(), next(), next(), next()]);
 };

@@ -23,7 +23,7 @@ function minZoom(k, km, x) {
     case 'gorivo': return 11.25;
     case 'sidro': return 12;
     case 'hrid': return 12.75;
-    default: return x > 600 ? 10.5 : 11.75;
+    default: return x > 700 ? 10.75 : x > 350 ? 12 : x > 180 ? 13 : 14;   // low hills only close up
   }
 }
 export async function loadNames() {

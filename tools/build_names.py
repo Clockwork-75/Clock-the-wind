@@ -10,24 +10,25 @@ EAST = (41.7, 13.3, 45.6, 19.6)                       # small names only on the 
 API = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter']
 Q = {
     'uvala': (EAST, 'nwr[natural=bay][name]'), 'rt': (EAST, 'nwr[natural=cape][name];node[natural=peninsula][name]'),
-    'otok': (BOX, 'nwr[place~"^(island|islet|archipelago)$"][name]'), 'hrid': (EAST, 'nwr[natural~"^(rock|reef|shoal)$"][name];nwr["seamark:type"=rock]'),
-    'tjesnac': (BOX, 'nwr[natural=strait][name]'), 'mjesto': (BOX, 'node[place~"^(city|town|village|hamlet)$"][name]'),
-    'marina': (BOX, 'nwr[leisure=marina];nwr["seamark:type"=harbour][name]'), 'sidro': (EAST, 'nwr["seamark:type"~"^(anchorage|mooring)$"]'),
-    'gorivo': (BOX, 'nwr[waterway=fuel];nwr["seamark:small_craft_facility:category"~"fuel"]'),
-    'svjetlo': (BOX, 'nwr["seamark:type"~"^(light_major|light_minor|light_vessel|landmark)$"];nwr[man_made=lighthouse]'), 'vrh': (EAST, 'node[natural=peak][name][ele]'),
+    'otok': (BOX, 'nwr[place~"^(island|islet|archipelago)$"][name]'), 'hrid': (EAST, 'node["seamark:type"=rock];nwr[natural=reef][name];nwr[natural=shoal][name]'),
+    'tjesnac': (BOX, 'nwr[natural=strait][name]'), 'mjesto': (BOX, 'node[place=city][name];node[place=town][name];node[place=village][name];node[place=hamlet][name]'),
+    'marina': (BOX, 'nwr[leisure=marina];nwr["seamark:type"=harbour][name]'), 'sidro': (EAST, 'nwr["seamark:type"=anchorage];nwr["seamark:type"=mooring]'),
+    'gorivo': (BOX, 'nwr[waterway=fuel]'),
+    'svjetlo': (BOX, 'node["seamark:type"=light_major];node["seamark:type"=light_minor];node["seamark:type"=landmark];nwr[man_made=lighthouse]'), 'vrh': (EAST, 'node[natural=peak][name][ele]'),
 }
 
 
 def ask(box, sel):
     q = '[out:json][timeout:170][bbox:%s];(%s;);out body bb;' % (','.join(map(str, box)), sel)
-    for k in range(6):
+    for k in range(9):
         try:
             r = urllib.request.Request(API[k % 3], data=urllib.parse.urlencode({'data': q}).encode(), headers={'User-Agent': 'chart-names-builder/1.0'})
             return json.loads(urllib.request.urlopen(r, timeout=190).read())['elements']
         except Exception as e:
             print('  ', API[k % 3], e, flush=True)
-            time.sleep(8)
-    raise SystemExit('Overpass ne odgovara')
+            time.sleep(15 + 8 * k)
+    print('  !! bez odgovora, preskačem', flush=True)
+    return []
 
 
 def coast_points():
@@ -106,7 +107,7 @@ def main():
             n += 1
         print(kind, 'OSM', len(E), 'u karti', n, flush=True)
         time.sleep(4)
-    if len(out) < 3000:
+    if len(out) < 9000 or len({o[0] for o in out}) < 12:
         raise SystemExit('premalo imena: %d' % len(out))
     kinds = sorted({o[0] for o in out})
     json.dump({'src': '© OpenStreetMap contributors (ODbL)', 'kinds': kinds, 'p': [[kinds.index(o[0])] + o[1:] for o in out]}, open(HERE + '/data/names.json', 'w'), ensure_ascii=False, separators=(',', ':'))

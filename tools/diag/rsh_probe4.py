@@ -1,7 +1,7 @@
 # where the time goes when one ECMWF hour is read
 import subprocess,sys,os
 if 'V' not in os.environ:
-    subprocess.run('python3 -m venv /tmp/v4 && /tmp/v4/bin/pip -q install omfiles numpy urllib3 scipy',shell=True); os.environ['V']='1'; os.execv('/tmp/v4/bin/python',['p','-u',os.path.abspath(__file__)])
+    subprocess.run('python3 -m venv /tmp/v4 && /tmp/v4/bin/pip -q install omfiles numpy urllib3 scipy',shell=True); os.environ['V']='1'; os.execv('/tmp/v4/bin/python',['/tmp/v4/bin/python','-u',os.path.abspath(__file__)])
 import time,numpy as np
 src=open('../rsh/om_models.py').read() if os.path.exists('../rsh/om_models.py') else open('tools/rsh/om_models.py').read()
 sys.argv=['x','ecmwf','0','0','-45','-32.5','145.5','154.5','x']; exec(src[:src.index('grid = None; msgs')])

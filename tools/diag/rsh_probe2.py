@@ -1,26 +1,14 @@
-import urllib.request, re, json, sys, subprocess, io
-UA = {'User-Agent': 'ClockTheRSH-probe/1.0 (non-commercial sailing app)'}
-def g(url, n=None, t=30):
-    try:
-        with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=t) as r: return r.status, r.read(n) if n else r.read()
-    except urllib.error.HTTPError as e: return e.code, e.read()[:200]
-    except Exception as e: return None, repr(e)[:200].encode()
-def main(b):
-    h = b.decode('utf8', 'replace'); i = h.find('<main'); h = h[i:h.find('</main>')] if i > 0 else h
-    return re.sub(r'\s+', ' ', re.sub(r'<[^>]+>', ' ', re.sub(r'(?s)<(script|style).*?</\1>', ' ', h)))
-R = 'https://www.rolexsydneyhobart.com'
-st, b = g(R + '/race/2026/tracker/'); h = b.decode('utf8', 'replace')
-print('== tracker main:', main(b)[:900]); i = h.find('<main'); print(h[i:i + 2500])
-S = sorted(set(re.findall(r'(?:src|component-url|renderer-url|href)="([^"]+\.js[^"]*)"', h))); print('scripts', S)
-print('props', [p[:600] for p in re.findall(r'props="([^"]+)"', h)][:5])
-seen = set()
-for s in S:
-    u = s if s.startswith('http') else R + s
-    st, j = g(u); t = j.decode('utf8', 'replace'); 
-    hits = set(re.findall(r'https?://[^\s"\'`<>\\)]+', t)) | set(x for x in re.findall(r'["\'`](/[a-zA-Z0-9_./${}-]*(?:track|kml|json|api|position|data)[a-zA-Z0-9_./${}?=&-]*)["\'`]', t))
-    hits = [x for x in hits if not re.search(r'w3\.org|reactjs|github|mozilla|google|facebook', x)]
-    print('--', u[-70:], len(t), hits[:25])
-    for q in set(re.findall(r'["\'`]\.?/?([A-Za-z0-9_.-]*(?:rack|ap)[A-Za-z0-9_.-]*\.js)["\'`]', t)): print('     import', q)
-print('== FAQ', main(g(R + '/race/2026/tracker/faq')[1])[:5000])
-print('== course', main(g(R + '/about-the-race/course/')[1])[:3000])
-st, b = g(R + '/race/2026/yachts/min-river-dh/'); print('== yacht', main(b)[:1500])
+import ftplib, io, re
+F = ftplib.FTP('ftp.bom.gov.au', timeout=25); F.login()
+def ls(d):
+    try: F.cwd(d); n = F.nlst(); print(d, len(n), n[:60]); return n
+    except Exception as e: print(d, e); return []
+b = io.BytesIO(); F.retrbinary('RETR /anon/gen/README', b.write); print(b.getvalue().decode('latin1')[:3500])
+for d in ('/anon/gen/nwp', '/anon/home', '/anon/pub', '/anon/sample', '/anon/sample/catalogue', '/anon2/home'):
+    for x in ls(d)[:12]:
+        if '.' not in x: ls(d + '/' + x)
+for x in ('IDN60920.xml', 'IDV60920.xml', 'IDT60920.xml'):
+    b = io.BytesIO(); F.retrbinary('RETR /anon/gen/fwo/' + x, b.write); s = b.getvalue().decode('utf8')
+    for m in re.finditer(r'<station ([^>]+)>(.*?)</station>', s, re.S):
+        a = dict(re.findall(r'([a-z-]+)="([^"]*)"', m.group(1))); la, lo = float(a['lat']), float(a['lon']); e = dict((t, v) for t, v in re.findall(r'type="([a-z_-]+)">([^<]*)<', m.group(2))); tm = re.search(r'time-utc="([^"]+)"', m.group(2))
+        if lo > 146.2 and -44.5 < la < -33.4 and 'wind_spd' in e: print('ST', a.get('wmo-id'), '|', a.get('stn-name'), '|', la, lo, a.get('stn-height'), '|', tm and tm.group(1)[11:16], e.get('wind_dir_deg'), e.get('wind_spd'), e.get('wind_gust_spd') or e.get('gust_kmh'), e.get('msl_pres'))

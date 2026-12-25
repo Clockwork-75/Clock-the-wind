@@ -654,3 +654,4 @@ body[data-view="sun"] .obsm svg { width: 32px; height: 32px; }
 table.dbt { width: 100%; border-collapse: collapse; font-size: 13px; margin: 8px 0; } .dbt th { color: var(--muted); font-weight: 600; text-align: right; padding: 4px; } .dbt td { text-align: right; padding: 5px 4px; border-top: 1px solid var(--line); } .dbt td:first-child, .dbt th:first-child { text-align: left; }
 .tabs { scroll-padding: 0 52px 0 8px; }
 .ctw-photo { filter: brightness(1.42) contrast(.92) saturate(1.05); }
+body[data-basemap="nautical"] .ctw-hill { filter: brightness(1.28) contrast(1.1); }

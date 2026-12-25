@@ -143,7 +143,7 @@ function applyBasemap() {
     add(L.tileLayer.wms(EMODNET, { layers: 'emodnet:contours', format: 'image/png', transparent: true, pane: 'labels', maxZoom: 17 }));
     add(L.tileLayer.wms(EMODNET, { layers: 'coastlines', styles: '', format: 'image/png', transparent: true, pane: 'labels', maxZoom: 17 }));
   } else {
-    map.attributionControl.addAttribution(RSH ? 'Dubine © Geoscience Australia · Obala © OpenStreetMap · Mjerenja © Bureau of Meteorology · Modeli: Open-Meteo · Utrka: CYCA' : 'Dubine © EMODnet Bathymetry · Obala © GSHHG/OSM · Reljef: Copernicus EU-DEM, SRTM (Terrain Tiles)');
+    map.attributionControl.addAttribution(RSH ? 'Dubine © Geoscience Australia · Obala © OpenStreetMap · Mjerenja © Bureau of Meteorology · Modeli: Open-Meteo · Utrka: CYCA' : 'Dubine © EMODnet Bathymetry · Obala © GSHHG/OSM · Reljef: Copernicus EU-DEM, SRTM · Sentinel-2 cloudless 2016 © EOX, Copernicus');
   }
   if (settings.seamarks) add(L.tileLayer('https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png', { pane: 'labels', maxZoom: 18, attribution: '© OpenSeaMap' }));
   document.body.dataset.basemap = state.basemap;
@@ -155,7 +155,7 @@ function applyBasemap() {
 // Only over the offline basemaps (nautical / dark coast), only online, from zoom LAND_DETAIL_Z. Off: Postavke → Karta.
 const LAND_DETAIL_Z = 10;
 const DETAIL_TILES = {
-  nautical: { base: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}', labels: null, hill: 0 },   // towns, roads and relief in one layer
+  nautical: { base: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}', labels: null, hill: RSH ? 0 : 0.5 },   // towns and roads, with the shaded relief over them
   photo: { base: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', labels: null, hill: 0 },   // satellite pictures of the land under our own names
   offline: { base: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', labels: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}', hill: 0.22, maxNative: 16 },
 };
@@ -163,7 +163,7 @@ const HILLSHADE = 'https://server.arcgisonline.com/ArcGIS/rest/services/Elevatio
 let detailLayers = [], detailKey = '', detailReady = false;
 function updateLandDetail() {
   const photo = state.basemap === 'nautical' && settings.landStyle === 'photo' && !RSH, d = DETAIL_TILES[photo ? 'photo' : state.basemap]; state.landPhoto = photo;
-  const on = !!d && settings.landDetail !== false && navigator.onLine && state.view !== 'night' && map.getZoom() >= (photo ? 7 : LAND_DETAIL_Z) - 0.01;
+  const on = !!d && settings.landDetail !== false && navigator.onLine && state.view !== 'night' && map.getZoom() >= (photo ? 10.75 : LAND_DETAIL_Z) - 0.01;
   const key = on ? state.basemap + (photo ? '+' : '') : '';
   if (key !== detailKey) {
     detailLayers.forEach(l => map.removeLayer(l)); detailLayers = [];

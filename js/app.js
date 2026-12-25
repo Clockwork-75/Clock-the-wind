@@ -817,6 +817,20 @@ async function openDecision() {
     await decisionUi.render();
   } catch (e) { noteErr(e); toast('Karta odluka se nije otvorila: ' + e.message, 5000); }
 }
+// "Vjetar za start": a report on how the wind fills in towards the race area, without a route (js/fillingtab.js)
+let fillUi = null;
+async function openFilling(boot = false) {
+  if (RSH || boot && !store.getItem('ctw.fill')) return;
+  try {
+    if (!fillUi) {
+      const { initFilling } = await import('./fillingtab.js');
+      fillUi = initFilling({ L, map, state, settings, course, store, toast, fmtTime, escH, modelById, mcol, raceStart, loadObs, closeSheet, openSheet, sample, PAST: OBS_URL.replace('obs.json', 'past.json'),
+        models: () => state.set ? state.set.models.filter(id => !isDerived(id) && !isClockW(id) && id !== 'marine' && state.set.fields[id] && state.set.fields[id].vars && state.set.fields[id].vars.u) : [] });
+      window.ctw.filling = fillUi;
+    }
+    fillUi.render();
+  } catch (e) { noteErr(e); }
+}
 let raceUi = null;   // Clock the RSH: fleet, rankings, comparisons (js/racetab.js)
 function openSheet(tab) {
   cancelAreaPick();   // never leave a half-done "Odaberi na karti" waiting for the second corner
@@ -1893,6 +1907,7 @@ function renderRoutingTab() {
     ${realityHtml()}
     ${here ? '<button id="btnLogWind" class="btn block">✓ Zapiši samo vjetar (bez nove rute)</button>' : ''}
     ${realityChecks().length ? '<button id="btnClearReal" class="btn block danger">🗑 Obriši provjere ove regate</button>' : ''}` : ''}
+    ${RSH ? '' : '<div id="fillBox"></div>'}
     <h3>Brod</h3>
     ${boatPickerHtml()}
     <div class="row"><label>Učinkovitost (% polara)</label><input type="number" id="eff" min="60" max="110" value="${settings.efficiency}"></div>
@@ -1926,6 +1941,7 @@ function renderRoutingTab() {
   el.querySelector('#wavP').onchange = e => { settings.wavePenalty = e.target.checked; saveSettings(); };
   el.querySelector('#chgStart').onclick = () => openSheet('course');
   el.querySelectorAll('.check input').forEach(i => i.onchange = () => { state.routeModels = [...el.querySelectorAll('.check input:checked')].map(x => x.value); renderRoutingTab(); });
+  if (!RSH) openFilling();
   el.querySelector('#btnRun').onclick = () => runRouting(state.routeModels.filter(x => routable.includes(x)));
   const rt = el.querySelector('#btnRunTop'); if (rt) rt.onclick = () => runRouting(state.routeModels.filter(x => routable.includes(x)));
   const cr1 = el.querySelector('#btnClearRoutes'); if (cr1) armDelete(cr1, 'Rute su obrisane (staza je ostala)', async () => { await clearRoutes(); renderRoutingTab(); });
@@ -3430,6 +3446,7 @@ addEventListener('online', netStatus); addEventListener('offline', netStatus); n
     navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadCtl && !reloaded && !rp.on && !dlBusy) { reloaded = true; if (window.ctwEnd) ctwEnd('nova verzija'); location.reload(); } });
     navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => { reg.update().catch(() => {}); document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); }); }).catch(e => console.warn('sw', e));
   }
+  setTimeout(() => openFilling(true), 4000);
   // model-run watcher: tells you when a newer run is available than the one you raced with
   const watch = async () => { if (state.set && navigator.onLine) { state.newRuns = await checkNewRuns(state.set).catch(() => []); renderChips(); $('#btnRefresh').classList.toggle('badge', state.newRuns.length > 0); } };
   watch(); setInterval(watch, 20 * 60000);

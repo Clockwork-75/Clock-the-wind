@@ -671,3 +671,22 @@ body[data-basemap="nautical"] .ctw-hill { filter: brightness(1.28) contrast(1.1)
 .dcc details { margin-top: 10px; } .dcc summary { cursor: pointer; color: var(--muted); font-size: 13px; } .dcc .btn.block { margin-top: 12px; }
 .dcpin i { position: absolute; left: -8px; top: -8px; width: 16px; height: 16px; transform: rotate(45deg); background: #fff; border: 3px solid #0a1426; box-sizing: border-box; }
 .dcpin b { position: absolute; transform: translate(-50%, -50%); white-space: nowrap; padding: 2px 7px; border-radius: 7px; font: 700 12px system-ui, sans-serif; color: #0a1426; border: 1.5px solid #0a1426; } .dcpin b.d { background: #fff; }
+
+/* ---------- "Vjetar za start" – how the wind fills in before the start ---------- */
+.fl { border: 1px solid var(--line); border-radius: 14px; padding: 4px 12px 12px; margin: 12px 0; background: rgba(62,199,255,.05); }
+.fl h3 small { color: var(--muted); font-weight: 500; } .fl h5 { margin: 16px 0 4px; font-size: 13px; } .fl p { margin: 4px 0; line-height: 1.45; }
+.flh { display: flex; justify-content: space-between; gap: 10px; font-size: 15px; } .flh span { color: var(--muted); }
+.flline { display: grid; grid-template-columns: repeat(4, 1fr); margin: 12px 0; text-align: center; font-size: 12px; color: var(--muted); }
+.flline div { position: relative; } .flline div + div::before { content: ''; position: absolute; top: 6px; right: 50%; width: 100%; height: 2px; background: #ffffff2b; } .flline .on + .on::before { background: var(--good); }
+.flline i { position: relative; z-index: 1; display: block; width: 14px; height: 14px; margin: 0 auto 4px; border-radius: 50%; background: #22304a; border: 2px solid #ffffff55; box-sizing: border-box; } .flline .on i { background: var(--good); border-color: var(--good); } .flline .on { color: var(--text); }
+.flline b, .flline small { display: block; } .flline small { color: var(--muted); }
+.flm { padding: 10px 12px; border-left: 5px solid var(--accent); border-radius: 8px; background: rgba(255,255,255,.07); font-size: 16.5px; line-height: 1.4; } .flm small { display: block; font-size: 12px; color: var(--muted); margin-bottom: 2px; }
+.flt svg { display: block; } .flt svg path { fill: none; stroke-width: 2; } .flt small { display: block; color: var(--muted); font-size: 11px; font-weight: 400; } .flt td:first-child, .flt th:first-child { text-align: left; } .flt .own td { background: rgba(62,199,255,.09); } .fl .dbt { font-size: 12px; } .flt .dcs { white-space: normal; } .flt td:nth-child(2) { white-space: nowrap; } .flt td:last-child { max-width: 96px; }
+.flc { width: 100%; display: block; margin-top: 12px; } .flc text { font-size: 9px; fill: var(--muted); } .flc text.st { fill: #ffb547; } .flc path { fill: none; } .flc .g { stroke: #ffffff17; } .flc .band { fill: #3ec7ff2e; } .flc .mid { stroke: #3ec7ff; stroke-width: 2; stroke-dasharray: 5 4; } .flc .obs { stroke: #fff; stroke-width: 2.4; } .flc .now { stroke: #ffffff66; } .flc path.st { stroke: #ffb547; stroke-width: 1.6; }
+.flk { display: inline-block; width: 18px; border-top: 3px solid #fff; vertical-align: middle; margin-right: 3px; } .flk.m { border-top: 3px dashed #3ec7ff; margin-left: 10px; }
+.flw { list-style: none; margin: 4px 0; padding: 0; line-height: 1.5; } .flw li { padding-left: 20px; position: relative; } .flw li::before { position: absolute; left: 0; font-weight: 700; } .flw .y::before { content: '✓'; color: var(--good); } .flw .n::before { content: '!'; left: 5px; color: #ffc93c; }
+.flq { padding: 1px 8px; border-radius: 8px; color: #0a1426; background: #ffc93c; } .flq.qd { background: var(--good); } .flq.ql { background: #ff9d7a; }
+.fl details { margin-top: 8px; } .fl summary { cursor: pointer; color: var(--muted); font-size: 13px; } .flb .btn { flex: 1; }
+.fltag i { position: absolute; left: -7px; top: -7px; width: 14px; height: 14px; border-radius: 50%; border: 2.5px solid #0a1426; box-sizing: border-box; } .fltag b { position: absolute; left: 12px; top: -18px; white-space: nowrap; padding: 3px 8px; border-radius: 8px; border: 2px solid; background: #0d1625ee; color: #fff; font: 700 12px/1.25 system-ui, sans-serif; } .fltag b small { display: block; font-weight: 500; font-size: 11.5px; }
+.flar svg { width: 40px; height: 40px; } .flar path { fill: #ffc93c; stroke: #0a1426; stroke-width: 2; }
+.fltag.left b { left: auto; right: 12px; } .fltag.dot b { display: none; } .fltag.own { z-index: 900 !important; }

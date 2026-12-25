@@ -26,7 +26,7 @@ open('rsh/index.html', 'w', encoding='utf-8').write(h)
 s = r('sw.js'); s = one(s, "// Clock the Wind", "// Clock the RSH"); v = re.search(r"'ctw-shell-(v\d+)'", s).group(1)
 s = s.replace("'ctw-shell-" + v + "'", "'rsh-shell-" + v + "'").replace("'ctw-tiles-v2'", "'rsh-tiles-v1'").replace("startsWith('ctw-shell')", "startsWith('rsh-shell')").replace("startsWith('ctw-tiles')", "startsWith('rsh-tiles')")
 i = s.index('// relief pictures'); j = s.index("// The app's own files"); s = s[:i] + s[j:]; i = s.index("  if (url.includes('/data/relief/'))"); j = s.index('  // app shell: from the device'); s = s[:i] + s[j:]   # no relief here
-s = one(s, " 'js/debrief.js', 'js/debrieftab.js', 'js/decision.js', 'js/decisiontab.js',", ''); s = one(s, " 'data/names.json',", '')
+s = one(s, " 'js/debrief.js', 'js/debrieftab.js', 'js/decision.js', 'js/decisiontab.js', 'js/filling.js', 'js/fillingtab.js',", ''); s = one(s, " 'data/names.json',", '')
 s = one(s, "'js/gps.js',", "'js/gps.js', 'js/race.js', 'js/ais.js', 'js/racetab.js', 'js/accuracy.js', 'js/acctab.js', 'css/rsh.css', 'data/fleet.json', 'data/record.json',"); s = s.replace("'data/landmask.bin', ", "").replace(", 'data/polar_melges40.csv'", "")
 s = one(s, "raw\\.githubusercontent\\.com", "raw\\.githubusercontent\\.com|feeds\\.cycaracing\\.com|ais\\.openwaters\\.io"); s = re.sub(r"\n  if \(new URL\(url\)\.pathname\.includes\('/rsh/'\).*", "", s)
 open('rsh/sw.js', 'w', encoding='utf-8').write(s)

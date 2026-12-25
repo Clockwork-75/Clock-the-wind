@@ -1,4 +1,5 @@
 // Map rendering: weather colour field, arrows/barbs, Windy-style particles, offline land + coastline.
+import { layoutNames, paintNames } from './names.js';
 import { sample, coverage } from './field.js';
 import { isLand } from './landmask.js';
 import { DEPTH_LUT, isobaths } from './bathy.js';
@@ -658,8 +659,10 @@ export class DepthLayer {
     this.p.fit();
     const size = map.getSize();
     ctx.clearRect(0, 0, size.x, size.y);
-    if (state.ovDepth && state.bathy) drawIsobaths(ctx, map, state.bathy, true, freeOf(map, state));
-    if (state.relief) drawPlaces(ctx, map, state);
+    const free = freeOf(map, state), chart = state.basemap === 'nautical', L = state.names && chart ? layoutNames(ctx, map, state.names, free, state.landDetail && !state.landPhoto) : null;
+    const clear = L ? (x, y, w, h) => free(x, y, w, h) && !L.some(o => o.box[0] < x + w && o.box[2] > x - w && o.box[1] < y + h && o.box[3] > y - h) : free;   // depth numbers step aside from names
+    if (state.ovDepth && state.bathy) drawIsobaths(ctx, map, state.bathy, true, clear);
+    if (L) paintNames(ctx, L); else if (state.relief) drawPlaces(ctx, map, state);
   }
 }
 
@@ -668,8 +671,8 @@ export class ChartLayer {
     this.map = map; this.state = state;
     this.p = makeCanvasPane(map, 'chart', 240);
     // over the detailed online tiles (towns, roads): our relief multiplied into them
-    this.r = makeCanvasPane(map, 'relief', 220); this.r.pane.style.mixBlendMode = 'multiply'; this.r.pane.style.display = 'none'; this.r.pane.style.opacity = .88;
-    map.on('zoomstart', () => { this.r.pane.style.opacity = 0; }); map.on('zoomend', () => { this.r.pane.style.opacity = .88; });
+    this.r = makeCanvasPane(map, 'relief', 220); this.r.pane.style.mixBlendMode = 'multiply'; this.r.pane.style.display = 'none'; this.r.pane.style.opacity = .42; this.r.pane.style.filter = 'grayscale(1) brightness(1.2) contrast(1.25)';   // only light and shadow, the map keeps its colours
+    map.on('zoomstart', () => { this.r.pane.style.opacity = 0; }); map.on('zoomend', () => { this.r.pane.style.opacity = .42; });
     this.off = document.createElement('canvas');
     this.lut = new Uint8ClampedArray(256 * 4);
     for (let c = 0; c < 256; c++) {
@@ -728,7 +731,7 @@ export class ChartLayer {
     const nautical = mode === 'nautical', plain = mode === 'offline';
     if (!nautical && !plain) { this.overTiles(false, size); this.drawCoastStroke(ctx, '#ffffff55', 0.8); buildLandMask(map, state); return; }
     const landColor = nautical ? '#f2e6c2' : '#3a3e44';
-    this.overTiles(nautical && !!state.landDetail && !!state.coast && !!state.relief, size);
+    this.overTiles(nautical && !!state.landDetail && !state.landPhoto && !!state.coast && !!state.relief, size);
     const detail = !!state.landDetail && !!state.coast;   // zoomed in + online: land comes from the detailed map tiles below
     if (detail && plain) { ctx.fillStyle = '#12314f'; ctx.fillRect(0, 0, size.x, size.y); }   // dark sea, so the tiles show only on land
     if (nautical && state.bathy) {
@@ -756,7 +759,7 @@ export class ChartLayer {
       octx.putImageData(img, 0, 0);
       ctx.imageSmoothingEnabled = true;
       ctx.drawImage(this.off, -step / 2, -step / 2, g.W * step, g.H * step);
-      if (state.relief) { ctx.save(); ctx.globalCompositeOperation = 'multiply'; ctx.globalAlpha = 0.8; drawRelief(ctx, map, state.relief, 'sea'); ctx.restore(); }
+      if (state.relief) { ctx.save(); ctx.globalCompositeOperation = 'color-burn'; ctx.globalAlpha = Math.max(0.35, Math.min(0.9, 0.9 - (map.getZoom() - 10.5) * 0.3)); drawRelief(ctx, map, state.relief, 'sea');   /* slopes in deeper blue, never grey */ ctx.restore(); }
       // isobaths (only here when the on-top depth overlay is off)
       if (!state.ovDepth) drawIsobaths(ctx, map, b, false, freeOf(map, state));
     }

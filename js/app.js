@@ -156,14 +156,15 @@ function applyBasemap() {
 const LAND_DETAIL_Z = 10;
 const DETAIL_TILES = {
   nautical: { base: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}', labels: null, hill: 0 },   // towns, roads and relief in one layer
+  photo: { base: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', labels: null, hill: 0 },   // satellite pictures of the land under our own names
   offline: { base: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', labels: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}', hill: 0.22, maxNative: 16 },
 };
 const HILLSHADE = 'https://server.arcgisonline.com/ArcGIS/rest/services/Elevation/World_Hillshade/MapServer/tile/{z}/{y}/{x}';
 let detailLayers = [], detailKey = '', detailReady = false;
 function updateLandDetail() {
-  const d = DETAIL_TILES[state.basemap];
-  const on = !!d && settings.landDetail !== false && navigator.onLine && state.view !== 'night' && map.getZoom() >= LAND_DETAIL_Z - 0.01;
-  const key = on ? state.basemap : '';
+  const photo = state.basemap === 'nautical' && settings.landStyle === 'photo' && !RSH, d = DETAIL_TILES[photo ? 'photo' : state.basemap]; state.landPhoto = photo;
+  const on = !!d && settings.landDetail !== false && navigator.onLine && state.view !== 'night' && map.getZoom() >= (photo ? 7 : LAND_DETAIL_Z) - 0.01;
+  const key = on ? state.basemap + (photo ? '+' : '') : '';
   if (key !== detailKey) {
     detailLayers.forEach(l => map.removeLayer(l)); detailLayers = [];
     if (on) {
@@ -273,7 +274,7 @@ async function loadStatic() {
   await loadBoats();
   chartLayer.draw();
   depthLayer.draw();
-  if (!RSH) loadRelief();
+  if (!RSH) { loadRelief(); import('./names.js').then(m => m.loadNames()).then(n => { state.names = n; map.attributionControl.addAttribution('Nazivi © OpenStreetMap'); depthLayer.draw(); }).catch(e => console.warn('names', e)); }
 }
 function rebuildMask() {
   if (!state.bathy) return;
@@ -2595,7 +2596,7 @@ function windOfRoute() {
 function viewCheck() {
   const st = state, s = st.set, H = 3600000, L = [];
   L.push(`GPS: ${gps.status()}${gps.fix ? ` ±${Math.round(gps.fix.acc)} m` : ''} · primljeno ${gps.count}, odbačeno ${gps.rejected} · trag ${gps.track.length}`);
-  L.push(`Verzija 7.7 · izvor ${s ? s.source || s.quality : '–'} · paket izrađen ${s && s.created ? fmtTime(+s.created) : '–'}`);
+  L.push(`Verzija 7.5.2 · izvor ${s ? s.source || s.quality : '–'} · paket izrađen ${s && s.created ? fmtTime(+s.created) : '–'}`);
   if (!s || !st.wind) { L.push('Nema prognoze na karti'); return L; }
   const f = st.wind, ft = f.times, step = ft.length > 1 ? (ft[1] - ft[0]) / H : 0;
   L.push(`Karta: ${modelById(st.modelId).name} (${st.modelId}) · sloj ${st.layer} · polje je model iz paketa: ${s.fields[st.modelId] === f ? 'da' : 'NE'}`);
@@ -2839,6 +2840,7 @@ function renderSettingsTab() {
     <div class="row"><label>Podloga</label><select id="basemap">
       ${opt('nautical', 'Nautička – dubine i izobate (offline)')}${opt('offline', 'Tamna obala (offline)')}
       ${RSH ? '' : opt('emodnet', 'EMODnet batimetrija + OSM obala (online)')}${opt('dark', 'Tamna (online)')}${opt('light', 'Svijetla (online)')}${opt('sat', 'Satelit (online)')}</select></div>
+    ${RSH ? '' : `<div class="row"><label>Izgled kopna</label><select id="landStyle" class="field"><option value="map">Topografska karta</option><option value="photo" ${settings.landStyle === 'photo' ? 'selected' : ''}>Satelitska snimka</option></select></div>`}
     <div class="row"><label>Detaljno kopno pri zumiranju (mjesta, ceste, reljef – online)</label><input type="checkbox" id="landDet" ${settings.landDetail !== false ? 'checked' : ''}></div>
     ${RSH ? '' : `<div class="row"><label>Zaslon</label><select id="viewSel">${VIEWS.map(v => `<option value="${v}" ${v === (state.view || 'day') ? 'selected' : ''}>${{ day: 'Dan', sun: 'Jako sunce', night: 'Noć (crveno)' }[v]}</option>`).join('')}</select></div>`}
     <div class="row"><label>OpenSeaMap oznake (svjetionici, plutače)</label><input type="checkbox" id="seam" ${settings.seamarks ? 'checked' : ''}></div>
@@ -2870,7 +2872,7 @@ function renderSettingsTab() {
     <button id="introPlay" class="btn block">Pokaži animaciju</button>
     <button id="viewCheck" class="btn block">Provjera prikaza</button>
     <div id="viewCheckOut" class="note" style="white-space:pre-line;user-select:text;-webkit-user-select:text"></div>
-    <div class="note">${RSH ? "Clock the RSH 1.0" : "Verzija 7.7"} · Instaliraj: Safari → Dijeli → „Dodaj na početni zaslon" (iPhone/iPad) ili Safari → Datoteka → „Dodaj u Dock" (Mac).</div>
+    <div class="note">${RSH ? "Clock the RSH 1.0" : "Verzija 7.5.2"} · Instaliraj: Safari → Dijeli → „Dodaj na početni zaslon" (iPhone/iPad) ili Safari → Datoteka → „Dodaj u Dock" (Mac).</div>
     <h3>Obriši ClockW modele</h3>
     <div id="cwDelBox">${cwDeleteHtml()}</div>
     <h3>Obriši sve</h3>
@@ -2880,6 +2882,7 @@ function renderSettingsTab() {
   }
   el.querySelector('#basemap').onchange = e => { state.basemap = settings.basemap = e.target.value; saveSettings(); applyBasemap(); };
   el.querySelector('#seam').onchange = e => { settings.seamarks = e.target.checked; saveSettings(); applyBasemap(); };
+  if (el.querySelector('#landStyle')) el.querySelector('#landStyle').onchange = e => { settings.landStyle = e.target.value; saveSettings(); updateLandDetail(); chartLayer.draw(); depthLayer.draw(); };
   el.querySelector('#landDet').onchange = e => { settings.landDetail = e.target.checked; saveSettings(); updateLandDetail(); toast(e.target.checked ? `Detaljno kopno od zuma ${LAND_DETAIL_Z} (uz internet)` : 'Detaljno kopno isključeno'); };
   el.querySelector('#colors').onchange = e => { state.colors = settings.colors = e.target.checked; saveSettings(); wxLayer.draw(); };
   el.querySelector('#viewCheck').onclick = () => { const o = el.querySelector('#viewCheckOut'); try { o.textContent = viewCheck().join('\n'); } catch (e) { o.textContent = 'Provjera nije uspjela: ' + e.message; } };

@@ -1,7 +1,8 @@
 """Clock the Wind – relief of the land (and a soft one of the seabed) as pictures that live inside the app, so mountains and
 islands show from any distance and offline.
 Land: Terrain Tiles on AWS (terrarium; EU-DEM/Copernicus, SRTM and others – open data). Seabed: the same source.
-Pictures are in Web Mercator, so the app only has to stretch them. → data/relief_ad.webp, relief_eu.webp, relief_sea.webp, relief.json
+Pictures are in Web Mercator, so the app only has to stretch them. 
+→ data/relief/ad.webp, eu.webp, sea.webp and r8_X_Y.webp (the Croatian coast twice as fine: Web Mercator tiles of zoom 8, 1024 px), index.json
 """
 import io, json, math, time, urllib.request, concurrent.futures as F
 import numpy as np
@@ -43,17 +44,30 @@ def paint(E, res, ex):
     rgb = rgb * f * np.where(f < 1, 1 + (shadow - 1) * (1 - f) * 1.6, 1)
     return Image.fromarray(np.clip(rgb, 0, 255).astype(np.uint8))
 info = {}
+import os, shutil
+shutil.rmtree('data/relief', ignore_errors=True); os.makedirs('data/relief')
 def save(im, name, box, q, fade=0):
     if fade:     # soft edges: the pictures melt into each other and into the plain land around
         a = np.minimum(np.minimum(np.arange(im.height), np.arange(im.height)[::-1])[:, None], np.minimum(np.arange(im.width), np.arange(im.width)[::-1])[None])
         im.putalpha(Image.fromarray((np.clip(a / fade, 0, 1) * 255).astype(np.uint8)))
-    im.save(f'data/{name}.webp', quality=q, method=6); import os
-    info[name] = {'box': [round(v, 8) for v in box], 'w': im.width, 'h': im.height}; print(name, im.size, os.path.getsize(f'data/{name}.webp') // 1024, 'kB')
+    im.save(f'data/relief/{name}.webp', quality=q, method=6)
+    info[name] = {'box': [round(v, 8) for v in box], 'w': im.width, 'h': im.height}; print(name, im.size, os.path.getsize(f'data/relief/{name}.webp') // 1024, 'kB')
 E, box = mosaic(9, 11.2, 40.9, 20.4, 46.8)
 k = .78; E = nzoom(gaussian_filter(E, .5), k, order=1); print('visine', E.min(), E.max())
-save(paint(E, 40075016.7 * math.cos(math.radians(44)) / (512 * 256) / k, 1.5), 'relief_ad', box, 74, 70)
+save(paint(E, 40075016.7 * math.cos(math.radians(44)) / (512 * 256) / k, 1.5), 'ad', box, 74, 70)
 B = gaussian_filter(np.minimum(E, 0), 5)[::3, ::3]; print('dno', B.min())
-L = light(B, 40075016.7 * math.cos(math.radians(44)) / (512 * 256) / k * 3, 14); save(Image.fromarray(np.clip(255 * np.clip(.93 + (L - 1) * .8, .55, 1), 0, 255).astype(np.uint8)).convert('RGB'), 'relief_sea', box, 60)
+L = light(B, 40075016.7 * math.cos(math.radians(44)) / (512 * 256) / k * 3, 14); save(Image.fromarray(np.clip(255 * np.clip(.93 + (L - 1) * .8, .55, 1), 0, 255).astype(np.uint8)).convert('RGB'), 'sea', box, 60)
 E, box = mosaic(6, -8, 32, 32, 50)
-save(paint(E, 40075016.7 * math.cos(math.radians(44)) / (64 * 256), 6), 'relief_eu', box, 70, 90)
-json.dump(info, open('data/relief.json', 'w')); print(info)
+save(paint(E, 40075016.7 * math.cos(math.radians(44)) / (64 * 256), 6), 'eu', box, 70, 90)
+# the Croatian coast and the open Adriatic islands: twice as fine
+X0, X1, Y0, Y1 = int(mx(12.95) * 256), int(mx(18.7) * 256), int(my(45.6) * 256), int(my(42.15) * 256); tiles = []
+m = 1e-4; E, bx = mosaic(10, X0 / 256 * 360 - 180 + m, unlat((Y1 + 1) / 256) + m, (X1 + 1) / 256 * 360 - 180 - m, unlat(Y0 / 256) - m)
+E = np.pad(E, ((0, (Y1 - Y0 + 1) * 1024 - E.shape[0]), (0, (X1 - X0 + 1) * 1024 - E.shape[1])), mode='edge') if E.shape != ((Y1 - Y0 + 1) * 1024, (X1 - X0 + 1) * 1024) else E
+big = np.asarray(paint(gaussian_filter(E, .6), 40075016.7 * math.cos(math.radians(44)) / (1024 * 256), 1.15)); tot = 0
+for ty in range(Y0, Y1 + 1):
+    for tx in range(X0, X1 + 1):
+        sl = (slice((ty - Y0) * 1024, (ty - Y0 + 1) * 1024), slice((tx - X0) * 1024, (tx - X0 + 1) * 1024))
+        if (E[sl] > 3).mean() < .0004: continue      # open sea only
+        Image.fromarray(big[sl]).save(f'data/relief/r8_{tx}_{ty}.webp', quality=68, method=6); tot += os.path.getsize(f'data/relief/r8_{tx}_{ty}.webp'); tiles.append([tx, ty])
+info['tiles'] = tiles; print('relief pločice', len(tiles), tot // 1024, 'kB', big.shape)
+json.dump(info, open('data/relief/index.json', 'w')); print(info)

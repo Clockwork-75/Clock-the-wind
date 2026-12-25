@@ -60,12 +60,14 @@ GR = 40075016.7 * math.cos(math.radians(44))
 E9, box = mosaic(9, 11.2, 40.9, 20.4, 46.8)
 k = .78; E = nzoom(gaussian_filter(E9, .5), k, order=1)
 save(paint(E, GR / (512 * 256) / k, 1.5), 'ad', box, 76, 70)
-E, bx = mosaic(6, -8, 32, 32, 50); save(paint(E, GR / (64 * 256), 6), 'eu', bx, 72, 90)
+E, bx = mosaic(6, -8, 32, 32, 50); save(paint(E, GR / (64 * 256), 3.6), 'eu', bx, 72, 90)
 # how far from the sea a place is (from the coarse elevations): the finest tiles only along the coast
 P9 = 512 * 256; ox, oy = round(box[0] * P9), round(box[1] * P9); sea = E9[::8, ::8] <= 0
 from scipy.ndimage import label, distance_transform_edt
 lb, n = label(sea); big = np.argmax(np.bincount(lb.ravel())[1:]) + 1; km = distance_transform_edt(lb != big) * 8 * GR / P9 / 1000; print('more', round((lb == big).mean(), 2), 'km max', km.max())
-def near(z, x, y):    # (km to the open sea, share of land) of a tile
+def near(z, x, y):
+    if z < 8: return 0, 1
+    # (km to the open sea, share of land) of a tile
     s = 512 * 256 / 2 ** z; a, b, c, d = [int(v / 8) for v in (y * s - oy, (y + 1) * s - oy, x * s - ox, (x + 1) * s - ox)]
     a, c = max(a, 0), max(c, 0); q = km[a:b + 1, c:d + 1]; e = E9[a * 8:(b + 1) * 8, c * 8:(d + 1) * 8]; return (q.min(), (e > 0).mean()) if q.size else (1e9, 0)
 def one(a):
@@ -79,6 +81,7 @@ def level(z, w, s, e, n, dist, ex_, q):
     N = 2 ** z; L = [(z, x, y, ex_, q) for x in range(int(mx(w) * N), int(mx(e) * N) + 1) for y in range(int(my(n) * N), int(my(s) * N) + 1) if near(z, x, y)[0] <= dist]
     with F.ThreadPoolExecutor(24) as ex: R = [r for r in ex.map(one, L) if r]
     info.setdefault('tiles', {})[str(z)] = [[r[0], r[1]] for r in R]; print('razina', z, len(L), '→', len(R), 'pločica', sum(r[2] for r in R) // 1024, 'kB', flush=True)
+level(6, 5.5, 34.5, 27.5, 48.0, 1e8, 2.4, 70)
 level(8, 12.0, 41.3, 19.6, 45.95, 120, 1.3, 72)
 level(9, 13.0, 41.8, 19.5, 45.9, 45, 1.12, 70)
 level(10, 13.3, 41.8, 19.3, 45.85, 14, .95, 64)

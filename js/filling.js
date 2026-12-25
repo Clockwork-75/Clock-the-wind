@@ -19,9 +19,10 @@ export function exposed(s, models, t) {
 export function analyse(c) {
   const { now, start, field, models } = c, ids = Object.keys(models), near = c.stations.map(s => ({ ...s, km: km(field, s), brg: bearing(field, s) })).filter(s => s.km <= 120), use = [], shade = [];
   for (const s of near) { const x = reading(s, now); if (!x) continue; if (exposed(s, models, now)) use.push({ ...s, x }); else if (s.km < 40) shade.push(s); }
-  // correction of every model: what the exposed stations measure now minus what the model says there, nearer ones count more; without measurements near by it fades out
+  // correction of every model: what the exposed stations measure now minus what the model says there, nearer ones count more; without measurements near by it fades out.
+  // It holds in full for 3 h and is gone after 9 h: what blows now says nothing about tomorrow
   const fix = {}; for (const id of ids) fix[id] = use.map(s => { const m = models[id](s, s.x[0]); if (!m || s.x[2] == null) return null; const o = toVec(s.x[1], s.x[2]); return { s, r: [o[0] - m[0], o[1] - m[1]] }; }).filter(Boolean);
-  const est = (id, p, t) => { const m = models[id](p, t); if (!m) return null; let a = 0, b = 0, w = 1 / 1600; for (const { s, r } of fix[id]) { const d = km(p, s), k = 1 / (d * d + 36); a += r[0] * k; b += r[1] * k; w += k; } return [m[0] + a / w, m[1] + b / w]; };
+  const est = (id, p, t) => { const m = models[id](p, t); if (!m) return null; let a = 0, b = 0, w = 1 / 1600; const g = Math.max(0, Math.min(1, (9 - (t - now) / H) / 6)); if (!g) return m; for (const { s, r } of fix[id]) { const d = km(p, s), k = 1 / (d * d + 36); a += r[0] * k; b += r[1] * k; w += k; } return [m[0] + g * a / w, m[1] + g * b / w]; };
   const all = (p, t) => ids.map(id => est(id, p, t)).filter(Boolean), mid = (p, t) => { const v = all(p, t); return v.length ? { s: q(v.map(spd), .5), d: dir([mean(v.map(x => x[0])), mean(v.map(x => x[1]))]), lo: Math.max(0, q(v.map(spd), .1) - 1.5), hi: q(v.map(spd), .9) + 1.5, n: v.length } : null; };
   const own = use.filter(s => s.km <= 12).sort((a, b) => a.km - b.km)[0] || null, at0 = own ? { s: own.x[1], d: own.x[2] } : mid(field, now), at = mid(field, start); if (!at0 || !at) return { ok: false, why: 'Prognoza ne pokriva vrijeme starta.' };
   const curve = []; for (let t = now; t <= Math.max(start + 1.5 * H, now + 3 * H); t += 10 * 60000) { const m = mid(field, t); if (m) curve.push({ t, ...m }); }

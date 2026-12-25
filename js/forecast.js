@@ -272,7 +272,16 @@ export async function checkNewRuns(set) {
 
 // never lets a full storage break a download: the forecast is used anyway, only not kept for offline
 export async function saveForecast(set) {
-  try { await kv.set('forecast:latest', set); saveForecast.lastError = null; return true; }
+  try { await (RSH ? savePieces(set) : kv.set('forecast:latest', set)); saveForecast.lastError = null; return true; }
   catch (e) { console.warn('saveForecast', e); saveForecast.lastError = e; return false; }
 }
-export async function loadForecast() { return kv.get('forecast:latest'); }
+export async function loadForecast() { const s = await kv.get('forecast:latest'); return s && s.pieces ? loadPieces(s) : s; }
+// Clock the RSH: the whole course by seven models is over 160 MB in one record – more than Chrome takes at once, so model by model
+async function savePieces(set) {
+  const ids = Object.keys(set.fields); await Promise.all(ids.map(id => kv.set('fc:' + id, set.fields[id]))); await kv.set('forecast:latest', { ...set, fields: null, pieces: ids });
+  for (const k of await kv.keys()) if (String(k).startsWith('fc:') && !ids.includes(k.slice(3))) await kv.del(k);
+}
+async function loadPieces({ pieces, ...set }) {
+  const f = await Promise.all(pieces.map(id => kv.get('fc:' + id))); set.fields = {}; pieces.forEach((id, i) => { if (f[i]) set.fields[id] = f[i]; });
+  set.models = set.models.filter(id => set.fields[id]); if (set.prev) set.prev = set.prev.filter(id => set.fields[id]); return set.models.length ? set : null;
+}

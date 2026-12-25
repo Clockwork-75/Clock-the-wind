@@ -17,6 +17,7 @@ async function tx(mode, fn) {
     const req = fn(t.objectStore('kv'));
     t.oncomplete = () => res(req && req.result);
     t.onerror = () => rej(t.error);
+    t.onabort = () => rej(t.error || new Error('zapis u memoriju uređaja je prekinut'));   // memory full: only this event comes, without it the app would wait forever
   });
 }
 export const kv = {

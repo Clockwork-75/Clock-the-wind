@@ -1,0 +1,38 @@
+# Clock the RSH – the whole fleet by every model → branch rsh-flota: after each new forecast, and during the race every hour
+# from the real positions on the official tracker.
+name: RSH flota
+on:
+  schedule:
+    - cron: '47 * * * *'
+  workflow_run:
+    workflows: ['RSH prognoza']
+    types: [completed]
+  workflow_dispatch:
+  push:
+    branches: ['claude/**']
+    paths: ['tools/rsh/fleet_sim.mjs', '.github/workflows/rsh-flota.yml']
+permissions:
+  contents: write
+concurrency:
+  group: rsh-flota
+  cancel-in-progress: false
+jobs:
+  flota:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Rute cijele flote
+        run: |
+          git fetch -q --depth 1 origin rsh-data && mkdir -p /tmp/d /tmp/o && git archive FETCH_HEAD | tar x -C /tmp/d
+          git fetch -q --depth 1 origin rsh-flota 2>/dev/null && git show FETCH_HEAD:fleet.json > /tmp/o/prev.json || true
+          # before the start nothing changes between two forecasts: calculate only when there is a new package
+          if [ "${{ github.event_name }}" = schedule ] && [ -s /tmp/o/prev.json ] && [ $(date +%s) -lt 1798250400 ] && python3 -c "import json,sys; sys.exit(0 if json.load(open('/tmp/o/prev.json'))['made']>json.load(open('/tmp/d/models/index.json'))['created'] else 1)"; then echo "već izračunato za ovaj paket"; exit 0; fi
+          node tools/rsh/fleet_sim.mjs /tmp/d /tmp/o/prev.json /tmp/o/fleet.json 18 || { [ $? = 3 ] && exit 0; exit 1; }
+      - name: Spremi na granu rsh-flota
+        run: |
+          [ -s /tmp/o/fleet.json ] || exit 0; mkdir /tmp/g && cp /tmp/o/fleet.json /tmp/g && cd /tmp/g && git init -q && git checkout -q -b rsh-flota && git add .
+          git -c user.name=ctw-ci -c user.email=ci@users.noreply.github.com commit -qm "flota $(date -u +%FT%TZ)"
+          git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" rsh-flota

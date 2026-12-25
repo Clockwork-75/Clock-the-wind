@@ -14,3 +14,5 @@ body { --rsh: #ffd400; }
 .rlegend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; } .rlegend i, .rtt i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; }
 .rtt { position: absolute; top: 4px; pointer-events: none; background: rgba(7,17,31,.94); border: 1px solid rgba(255,255,255,.15); border-radius: 8px; padding: 6px 8px; font-size: 12px; line-height: 1.45; width: 165px; box-sizing: border-box; }
 @media (max-width: 700px) { .modepill { padding: 9px 11px; } .modepill span { display: none; } #fabs .fab { padding-left: 11px; padding-right: 12px; } }
+.rshow .seg { flex: 1; margin: 0; } .rchips { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 10px; }
+.rchips button { border: 1px solid rgba(255,255,255,.16); background: rgba(255,255,255,.07); color: inherit; border-radius: 999px; padding: 7px 11px; font: 600 12.5px system-ui; }

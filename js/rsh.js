@@ -7,6 +7,7 @@ export const RECORD_H = 33 + 15 / 60 + 24 / 3600;           // 1 d 9 h 15 min 24
 export const RACE_ID = 199;
 export const FEED = 'https://feeds.cycaracing.com/v2/races/';
 export const OBS = 'https://raw.githubusercontent.com/Clockwork-75/Clock-the-wind/obs-rsh/obs.json';
+export const SIMS = 'https://raw.githubusercontent.com/Clockwork-75/Clock-the-wind/rsh-flota/fleet.json';   // the whole fleet by every model, calculated after each forecast (tools/rsh/fleet_sim.mjs)
 export const MODEL_INFO = [
   { src: 'ecmwf', id: 'dir_ecmwf', name: 'ECMWF', res: '9 km · ECMWF', color: '#e040fb', note: 'ECMWF IFS HRES u punoj rezoluciji (9 km), 9 dana – najbolji globalni model' },
   { src: 'ukmo', id: 'dir_ukmo', name: 'UKMO', res: '10 km · Met Office', color: '#ff1744', note: 'UK Met Office Unified Model (10 km) – isti model na kojem australski BOM gradi svoj ACCESS, ~7 dana' },

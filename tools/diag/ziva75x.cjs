@@ -12,3 +12,4 @@ setTimeout(() => { console.log('VRIJEME ISTEKLO'); process.exit(1); }, 100000);
     console.log(d, JSON.stringify(await g.evaluate(async () => ({ v: ((await (await fetch('js/app.js')).text()).match(/Verzija 7[\w.]*/) || [])[0], m: ctw.state.set && ctw.state.set.models, obs: ctw.state.obs && ctw.state.obs.places.length, reljef: !!ctw.state.relief, kopno: !!document.querySelector('#landStyle'), poslije: !!document.querySelector('[data-tab=debrief],#tab-debrief') }))), 'GREŠKE', JSON.stringify(err)); await b.close();
   })); process.exit(0);
 })();
+// 2

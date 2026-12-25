@@ -1,18 +1,16 @@
-// the published app from outside, as on a phone (WebKit) and a computer: version, relief, names, land choice, analysis tab
-const pw = require('playwright'), L = 'https://clockwork-75.github.io/Clock-the-wind/';
-setTimeout(() => { console.log('VRIJEME ISTEKLO'); process.exit(1); }, 170000);
+// GitHub Pages answering "Rate limit exceeded" (429) to everything: does the installed app still open? WebKit = iPhone and iPad
+const pw = require('playwright'), http = require('http'), fs = require('fs'), path = require('path');
+setTimeout(() => { console.log('VRIJEME ISTEKLO'); process.exit(1); }, 100000);
+const T = { html: 'text/html', js: 'text/javascript', css: 'text/css', json: 'application/json', webmanifest: 'application/manifest+json', svg: 'image/svg+xml', png: 'image/png', webp: 'image/webp' }, st = {};
+const serve = port => http.createServer((q, r) => { const s = st[port]; s.n++; if (s.no) { r.writeHead(429, { 'Content-Type': 'text/html' }); return r.end('<h1>Rate limit exceeded</h1>'); }
+  let p = q.url.split('?')[0].replace('/Clock-the-wind/', '/'); if (p.endsWith('/')) p += 'index.html'; const f = path.join('.', path.normalize(p)); if (!fs.existsSync(f) || fs.statSync(f).isDirectory()) { r.writeHead(404); return r.end(); }
+  r.writeHead(200, { 'Content-Type': T[f.split('.').pop()] || 'application/octet-stream', 'Cache-Control': 'max-age=600' }); fs.createReadStream(f).pipe(r); }).listen(port);
 (async () => {
-  for (const u of ['', 'rsh/', 'data/names.json', 'data/relief/index.json', 'js/debrieftab.js']) { const r = await fetch(L + u); console.log(r.status, u || 'Jadran'); }
-  for (const u of ['sw.js', 'rsh/sw.js']) console.log(u, ((await (await fetch(L + u, { cache: 'no-store' })).text()).match(/(ctw|rsh)-shell-v\d+/) || [])[0]);
-  await Promise.all([['iphone', '', 1], ['mac', '', 0], ['rsh', 'rsh/', 0]].map(async ([d, p, ph]) => {
-    let b; try { b = ph ? await pw.webkit.launch() : await pw.chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {}); } catch (e) { console.log(d, 'preglednik nije dostupan', e.message.slice(0, 400).replace(/\n/g, ' ')); return; }
-    const c = await b.newContext(ph ? { viewport: { width: 393, height: 760 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, timezoneId: 'Europe/Zagreb' } : { viewport: { width: 1440, height: 860 }, timezoneId: 'Europe/Zagreb' }), g = await c.newPage(), err = [];
-    g.on('pageerror', e => err.push(e.message)); g.on('response', r => { if (r.status() >= 400) err.push(r.status() + ' ' + r.url().slice(0, 100)); });
-    await g.goto(L + p); await g.waitForFunction(() => window.ctw && ctw.state.set && ctw.state.set.models.length >= 5, null, { timeout: 45000 }).catch(e => err.push(e.message)); await g.waitForTimeout(2500); if (p === '') await g.evaluate(() => { if (!ctw.state.ovObs) document.querySelector('#ovObs').click(); }); const t0 = Date.now(); await g.waitForFunction(() => ctw.state.obs && ctw.state.set.models.includes('moja'), null, { timeout: 35000 }).then(() => console.log(d, 'mjerenja i MOJA nakon jos', Date.now() - t0, 'ms')).catch(e => err.push('MOJA/mjerenja ' + e.message.slice(0, 80))); if (p === '') { await g.evaluate(() => { document.querySelectorAll('#intro, .intro').forEach(e => e.remove()); const b = document.querySelector('[data-tab=settings]'); if (b) b.click(); }); await g.waitForTimeout(800); }
-    console.log(d, JSON.stringify(await g.evaluate(async () => ({ v: ((await (await fetch('js/app.js')).text()).match(/Verzija 7[\w.]*/) || [])[0], m: ctw.state.set && ctw.state.set.models, obs: ctw.state.obs && ctw.state.obs.places.length, reljef: !!ctw.state.relief, kopno: !!document.querySelector('#landStyle'), poslije: !!document.querySelector('[data-tab=debrief],#tab-debrief') }))), 'GREŠKE', JSON.stringify(err));
-    // second opening: how much it asks of the server, and does it open with no answer at all (as when GitHub says "Rate limit exceeded")
-    await g.waitForTimeout(4000); await g.close(); let n = 0; const q = r => { if (/github\.io/.test(r.url()) && !r.fromServiceWorker()) n++; }; c.on('response', q); let h = await c.newPage(); await h.goto(L + p); await h.waitForTimeout(6000); console.log(d, 'drugo otvaranje: zahtjeva prema GitHub Pages', n, JSON.stringify(await h.evaluate(async () => Object.fromEntries(await Promise.all((await caches.keys()).map(async k => [k, (await (await caches.open(k)).keys()).length])))))); await h.close();
-    await c.setOffline(true); h = await c.newPage(); await h.goto(L + p).catch(e => console.log(d, 'PAD', e.message.slice(0, 120))); await h.waitForTimeout(3000); console.log(d, 'bez odgovora poslužitelja otvara se:', await h.evaluate(() => !!(window.ctw && document.querySelector('.leaflet-container'))).catch(() => false)); await b.close();
+  let port = 8200; await Promise.all([['webkit', '', 'Jadran'], ['webkit', 'rsh/', 'RSH'], ['chromium', '', 'Jadran'], ['chromium', 'rsh/', 'RSH']].map(async ([e, p, name]) => {
+    const P = port++, L = `http://localhost:${P}/Clock-the-wind/${p}`, id = e + ' ' + name; st[P] = { n: 0 }; serve(P);
+    try { const b = await pw[e].launch(process.env.CHROME && e === 'chromium' ? { executablePath: process.env.CHROME } : {}), c = await b.newContext({ viewport: { width: 1180, height: 820 } });
+      const look = async (what, w) => { st[P].n = 0; const g = await c.newPage(); const r = await g.goto(L); await g.waitForTimeout(w); console.log(id, '|', what, '| odgovor', r && r.status(), '| zahtjeva', st[P].n, JSON.stringify(await g.evaluate(async () => ({ aplikacija: !!(window.ctw && document.querySelector('.leaflet-container')), odbijeno: /Rate limit/.test(document.body.innerText), radnik: !!navigator.serviceWorker.controller })))); await g.close(); };
+      await look('prvo', 12000); await look('drugo', 5000); st[P].no = true; await look('GitHub odbija 429', 5000); await look('GitHub odbija 429, još jednom', 5000); await b.close();
+    } catch (x) { console.log(id, 'PAD', x.message.slice(0, 200)); }
   })); process.exit(0);
 })();
-// 2

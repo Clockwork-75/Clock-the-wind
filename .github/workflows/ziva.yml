@@ -1,0 +1,16 @@
+# Clock the Wind – the published page seen from outside (phone + computer); runs only when the check changes
+name: Živa stranica
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['tools/diag/ziva75x.cjs']
+permissions:
+  contents: read
+jobs:
+  ziva:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm i --no-save playwright@1.56.0 >/dev/null 2>&1 && npx playwright install --with-deps chromium webkit 2>&1 | tail -1
+      - run: node tools/diag/ziva75x.cjs

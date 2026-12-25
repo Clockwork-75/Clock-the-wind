@@ -2,6 +2,7 @@
 // time window, and our own prediction of the finish for every boat. Loaded only by the RSH app.
 import * as RH from './rsh.js';
 import * as RC from './race.js';
+import { loadAis, CREDIT } from './ais.js';
 import { distNm, angDiff, speedDirFromUV } from './geo.js';
 import { sample } from './field.js';
 import { Polar } from './polar.js';
@@ -13,7 +14,7 @@ export function initRace(A) {
   A.raceState = R;
   const el = () => document.querySelector('#tab-race'), open = () => el() && el().classList.contains('on') && !document.querySelector('#sheet').classList.contains('hidden');
   const now = () => Date.now(), started = () => now() >= R.race.start,
-    pre = () => R.race.id === 199 && !started() && now() >= R.race.start - PRE, feed = () => started() || pre(), end = () => Math.min(now(), R.race.start + (R.race.days || 6) * 24 * H), T = () => R.t || end();
+    pre = () => R.race.id === 199 && !started() && (R.look || now() >= R.race.start - PRE), feed = () => started() || pre(), end = () => Math.min(now(), R.race.start + (R.race.days || 6) * 24 * H), T = () => R.t || end();
   const fleetBy = new Map(); const fleet = () => { if (!fleetBy.size) (state.fleet || []).forEach(b => b.entry && fleetBy.set(b.entry, b)); return fleetBy; };
   const nameOf = e => e === 'rec' ? 'Rekord 2017' : (R.race.id === 199 && fleet().get(e) || {}).name || R.names.get(e) || '#' + e;
   const sel = () => (settings.cmp || (settings.cmp = {}))[R.race.id] || (settings.cmp[R.race.id] = R.race.id === 199 ? [19336, 19360, 18897, 18947].map((e, i) => ({ e, c: i })) : []);
@@ -49,9 +50,12 @@ export function initRace(A) {
     if (!feed()) { R.snap = null; draw(); if (open()) render(); return; }
     if (pre()) {
       try {
-        const s = await RC.loadStatus(R.race, null); if (my !== seq) return;
-        const B = [...s.boats.values()].filter(b => b.lat != null);
-        if (B.length) { s.t = now(); s.pre = true; R.snap = s; for (const b of B) { const q = R.trail.get(b.e) || []; if (!q.length || q[q.length - 1][0] !== b.lat || q[q.length - 1][1] !== b.lon) q.push([b.lat, b.lon]); R.trail.set(b.e, q); } } else if (!R.snap) R.err = 'none';
+        // the official tracker first; a boat it does not show yet by AIS
+        const look = now() < R.race.start - PRE, [s0, a] = await Promise.all([RC.loadStatus(R.race, null).catch(x => x), loadAis([...fleet().values()], now(), look).catch(x => x)]); if (my !== seq) return;
+        if (s0 instanceof Error && a instanceof Error) throw s0;
+        const s = { boats: new Map(a instanceof Error ? [] : a), live: true }; if (!(s0 instanceof Error)) for (const b of s0.boats.values()) if (b.lat != null) s.boats.set(b.e, b);
+        const B = [...s.boats.values()];
+        if (B.length) { s.t = now(); s.pre = true; R.snap = s; for (const b of B) { const q = R.trail.get(b.e) || []; if (!q.length || q[q.length - 1][0] !== b.lat || q[q.length - 1][1] !== b.lon) q.push([b.lat, b.lon]); R.trail.set(b.e, q); } } else { R.err = 'none'; if (R.snap && now() - R.snap.t > 20 * 60000) R.snap = null; }
       } catch (e) { if (my !== seq) return; R.err = 'Tracker trenutačno nije dostupan (' + e.message + ')'; }
       draw(); if (open()) render(); return;
     }
@@ -63,6 +67,10 @@ export function initRace(A) {
       if (my !== seq || t !== R.t) return;
       // after the race the tracker goes quiet: the last picture that had positions
       if (a == null && ![...s.boats.values()].some(b => b.lat != null) && now() - R.race.start > 30 * H) for (const k of [12, 24, 48, 72, 96]) { const q = await statusAt(now() - k * H).catch(() => null); if (my !== seq) return; if (q && [...q.boats.values()].some(b => b.lat != null)) { s.boats = q.boats; s.t = q.t; break; } }
+      if (a == null && T() < R.race.start + H && ![...s.boats.values()].some(b => b.lat != null) && R.race.id === 199) {      // the first minutes: AIS until the first official positions
+        const q = await loadAis([...fleet().values()], now()).catch(() => null); if (my !== seq) return;
+        if (q && q.size) { R.snap = { t: now(), pre: true, live: true, boats: q }; R.err = ''; R.busy = false; draw(); if (open()) render(); return; }
+      }
       if (![...s.boats.values()].some(b => b.lat != null)) { R.err = a == null ? 'Organizator trenutačno ne objavljuje pozicije.' : 'Za taj trenutak nema pozicija.'; if (a != null || !R.snap) R.snap = s; } else R.snap = s;   // just after the start the last positions before it stay until the first official ones
       R.prevSnap = p; if (irc) R.irc = new Map(irc.map(x => [x.e, x]));
       for (const x of [...(irc || []), ...(lh || [])]) if (x.name) R.names.set(x.e, x.name); if (lh) R.namesOf = R.race.id;
@@ -76,14 +84,17 @@ export function initRace(A) {
 
   // ---------- map ----------
   map.createPane('fleet'); map.getPane('fleet').style.zIndex = 465;
-  const layer = L.layerGroup();
+  const layer = L.layerGroup(); let credited = false;
+  const credit = on => { if (on === credited || !map.attributionControl) return; credited = on; map.attributionControl[on ? 'addAttribution' : 'removeAttribution'](CREDIT); };
   const lineOf = e => (fleet().get(e) || {}).line || '–', toLine = b => { const g = RH.REGATTAS[0].stages[lineOf(b.e) - 1]; return g ? distNm(b.lat, b.lon, g.marks[0].lat, g.marks[0].lon) : null; };
+  const ago = b => { const m = b.ais ? Math.round((now() - b.ais) / 60000) : 0; return m < 3 ? '' : m < 90 ? `prije ${m} min` : `prije ${Math.round(m / 60)} h`; };
   const dist = d => d == null ? '–' : d < 0.54 ? Math.round(d * 185.2) * 10 + ' m' : d.toFixed(1) + ' NM';
   const boatIcon = (b, c) => L.divIcon({ className: 'rshboat', iconSize: [0, 0], html: `<svg class="${c ? 'pick' : ''}" viewBox="-10 -10 20 20" style="transform:translate(-50%,-50%) rotate(${b.cog || 0}deg)"><path d="M0-8 5 6 0 3-5 6z" fill="${b.ret ? '#6f7d8f' : c || '#e8eef6'}" stroke="#07111f" stroke-width="1.4"/></svg>` });
   function draw() {
-    layer.clearLayers(); const on = settings.ovFleet !== false && settings.mode === 'race'; if (!on) { layer.remove(); return; } layer.addTo(map);
+    layer.clearLayers(); credit(false); const on = settings.ovFleet !== false && settings.mode === 'race'; if (!on) { layer.remove(); return; } layer.addTo(map);
     const B = document.querySelector('#ovFleet'); if (B) B.classList.toggle('on', on);
     if (!R.snap) return;
+    credit(!!R.snap.pre && [...R.snap.boats.values()].some(b => b.ais));
     if (R.snap.pre) RH.REGATTAS[0].stages.forEach((g, i) => L.marker([g.marks[0].lat, g.marks[0].lon], { pane: 'fleet', interactive: false, icon: L.divIcon({ className: 'rshboat', iconSize: [0, 0], html: `<b class="rshline">${i + 1}</b>` }) }).addTo(layer));
     if (R.snap.pre || live() && T() < R.race.start + H) for (const { e, c } of cmpSel()) { const q = R.trail.get(e); if (q && q.length > 1) L.polyline(q, { pane: 'fleet', color: COL[c], weight: 2, dashArray: '3 4', interactive: false }).addTo(layer); }
     for (const { e, c } of cmpSel()) { const p = tr(e).filter(x => x.t <= T()); if (p.length > 1) { L.polyline(p.map(x => [x.lat, x.lon]), { pane: 'fleet', color: '#07111f', weight: 5, opacity: .6, interactive: false }).addTo(layer); L.polyline(p.map(x => [x.lat, x.lon]), { pane: 'fleet', color: COL[c], weight: 2.5, interactive: false }).addTo(layer); } }
@@ -104,7 +115,7 @@ export function initRace(A) {
     const b = R.snap && R.snap.boats.get(e); if (!b || b.lat == null) return; const p = perf(b), i = R.irc && R.irc.get(e), B = R.race.id === 199 && fleet().get(e);
     const own = R.race.id === 199 && B && state.boat.id === B.id ? A.okRoutes() : [], t = T();
     const cmp = own.map(r => { const q = t >= r.startTime && t <= r.eta ? A.routeAt(r, t) : null; return q ? `<div><span class="dot" style="background:${A.mcol(r.model)}"></span>${modelById(r.model).name}: ${(d => `${Math.abs(d).toFixed(1)} NM ${d >= 0 ? 'ispred' : 'iza'} rute`)(RH.toGo(q.lat, q.lon) - b.dtg)}, ${distNm(b.lat, b.lon, q.lat, q.lon).toFixed(1)} NM od nje</div>` : ''; }).join('');
-    const h = `<div class="rshcard"><b>${escH(nameOf(e))}</b>${B ? `<small>${escH(B.type || '')}</small>` : ''}<div>${R.snap.pre ? `Startna linija <b>${lineOf(e)}</b> · ${dist(toLine(b))} do nje` : b.st === 'Racing' ? '' : escH(b.st) + ' · '}${b.lh ? `<b>${b.lh}.</b> ukupno` : ''}${i && i.place ? ` · <b>${i.place}.</b> po IRC-u` : ''}</div>
+    const h = `<div class="rshcard"><b>${escH(nameOf(e))}</b>${B ? `<small>${escH(B.type || '')}</small>` : ''}<div>${R.snap.pre ? `Startna linija <b>${lineOf(e)}</b> · ${dist(toLine(b))} do nje${b.ais ? ' · AIS ' + (ago(b) || 'sada') : ''}` : b.st === 'Racing' ? '' : escH(b.st) + ' · '}${b.lh ? `<b>${b.lh}.</b> ukupno` : ''}${i && i.place ? ` · <b>${i.place}.</b> po IRC-u` : ''}</div>
       <div>SOG <b>${b.sog == null ? '–' : b.sog.toFixed(1)}</b> kn · COG <b>${b.cog == null ? '–' : Math.round(b.cog)}°</b>${R.snap.pre ? '' : ` · do cilja <b>${b.dtg.toFixed(0)}</b> NM`}</div>
       ${p ? `<div>Vjetar po ${modelById(state.modelId).name}: ${Math.round(p.twd)}° ${p.tws.toFixed(0)} kn, TWA ${Math.round(p.twa)}°${p.pct ? ` · <b>${Math.round(p.pct)} %</b> polare` : ''}</div>` : ''}${cmp}
       <button class="btn" data-c>${isSel(e) ? 'Makni iz odabranih' : 'Odaberi brod'}</button>${B && live() && !R.snap.pre && !b.fin && !b.ret ? '<button class="btn primary" data-r>Ruta odavde</button>' : ''}</div>`;
@@ -173,12 +184,14 @@ export function initRace(A) {
   // ---------- before the start: who is where, line by line ----------
   function preHtml() {
     const d = R.race.start - now(), B = R.snap && R.snap.pre ? [...R.snap.boats.values()].filter(b => b.lat != null) : [], hm = t => fmtTime(t).slice(-5);
-    const head = `<div class="ideal"><div><b>${d > 0 ? 'Start za ' + dur(d) : 'Start je bio prije ' + dur(d)}</b><br><small>${fmtTime(R.race.start)} ${tzName()}${tzName() === 'CET' ? ' · 13:00 u Sydneyu' : ''}. ${d > PRE ? `Od ${hm(R.race.start - PRE)}, pola sata prije starta, aplikacija svake minute čita službeni tracker. Brodovi se pojave čim ih organizator objavi.` : d > 0 ? 'Osvježava se svake minute.' : 'Čekam prve službene pozicije utrke.'}</small></div></div>`;
-    if (!B.length) return head + (d <= PRE ? `<div class="note warn">${!R.err || R.err === 'none' ? 'Organizator još ne objavljuje pozicije. Aplikacija provjerava svake minute.' : R.err}</div>` : '') + '<div class="note">Do starta: kartica <b>Predviđanje</b> računa poredak cijele flote, a gore možeš izabrati utrku 2025. i isprobati sve usporedbe na stvarnim podacima.</div>';
-    return `${head}<button class="btn primary" data-lines>Prikaži startne linije na karti</button>${[1, 2, 3, 4].map(n => { const l = B.filter(b => lineOf(b.e) === n).sort((a, b) => toLine(a) - toLine(b)); return l.length ? `<h3>Linija ${n} · brodova: ${l.length}</h3><table class="cmp"><tr><th style="text-align:left">Brod</th><th>Do linije</th><th>SOG</th></tr>${l.map(b => `<tr data-e="${b.e}" class="${colOf(b.e) ? 'sel' : ''}"><td style="text-align:left;white-space:normal">${dot(b.e)}${escH(nameOf(b.e))}</td><td>${dist(toLine(b))}</td><td>${b.sog == null ? '–' : b.sog.toFixed(1)}</td></tr>`).join('')}</table>` : ''; }).join('')}
-      <div class="note">Udaljenost je do sredine linije na kojoj je brod prijavljen. Zadnje čitanje ${hm(R.snap.t)} ${tzName()}. Izvor: službeni tracker CYCA.</div>`;
+    const head = `<div class="ideal"><div><b>${d > 0 ? 'Start za ' + dur(d) : 'Start je bio prije ' + dur(d)}</b><br><small>${fmtTime(R.race.start)} ${tzName()}${tzName() === 'CET' ? ' · 13:00 u Sydneyu' : ''}. ${d > PRE ? `Od ${hm(R.race.start - PRE)}, pola sata prije starta, aplikacija svake minute čita službeni tracker. Dok organizator ne objavi pozicije, brodovi se prikazuju po AIS-u.` : d > 0 ? 'Osvježava se svake minute.' : 'Čekam prve službene pozicije utrke.'}</small></div></div>`;
+    const peek = d > PRE ? `<button class="btn" data-look style="margin:0 6px 8px 0">${R.look ? 'Zatvori pogled po AIS-u' : 'Pogledaj gdje su brodovi zadnji put viđeni (AIS)'}</button>` : '';
+    if (!B.length) return head + peek + (d <= PRE || R.look ? `<div class="note warn">${!R.err || R.err === 'none' ? 'Još nema pozicija ni na službenom trackeru ni po AIS-u. Aplikacija provjerava svake minute.' : R.err}</div>` : '') + '<div class="note">Do starta: kartica <b>Predviđanje</b> računa poredak cijele flote, a gore možeš izabrati utrku 2025. i isprobati sve usporedbe na stvarnim podacima.</div>';
+    const nA = B.filter(b => b.ais).length, has = new Set(B.map(b => b.e)), no = [...fleet().values()].filter(b => !has.has(b.entry)).map(b => b.name).sort((a, b) => a.localeCompare(b, 'hr'));
+    return `${head}${peek}<button class="btn primary" data-lines>Prikaži startne linije na karti</button>${[1, 2, 3, 4].map(n => { const l = B.filter(b => lineOf(b.e) === n).sort((a, b) => toLine(a) - toLine(b)); return l.length ? `<h3>Linija ${n} · brodova: ${l.length}</h3><table class="cmp"><tr><th style="text-align:left">Brod</th><th>Do linije</th><th>SOG</th></tr>${l.map(b => `<tr data-e="${b.e}" class="${colOf(b.e) ? 'sel' : ''}"><td style="text-align:left;white-space:normal">${dot(b.e)}${escH(nameOf(b.e))}${ago(b) ? `<br><small>${ago(b)}</small>` : ''}</td><td>${dist(toLine(b))}</td><td>${b.sog == null ? '–' : b.sog.toFixed(1)}</td></tr>`).join('')}</table>` : ''; }).join('')}
+      <div class="note">Udaljenost je do sredine linije na kojoj je brod prijavljen. Zadnje čitanje ${hm(R.snap.t)} ${tzName()}. Izvor: ${[B.length - nA ? `službeni tracker CYCA (${B.length - nA})` : '', nA ? `${CREDIT} (${nA})` : ''].filter(Boolean).join(', ')}. AIS vidi samo brodove kojima je uređaj uključen.</div>${no.length ? `<div class="note">Još bez pozicije (${no.length}): ${no.map(escH).join(', ')}.</div>` : ''}`;
   }
-  function showLines() { const P = RH.REGATTAS[0].stages.map(g => [g.marks[0].lat, g.marks[0].lon]), s = document.querySelector('#sheet'); if (innerWidth <= 700 && s) s.classList.add('hidden'); map.fitBounds(L.latLngBounds(P).pad(0.9), { paddingBottomRight: [innerWidth > 700 && s && !s.classList.contains('hidden') ? innerWidth - s.getBoundingClientRect().left : 0, 0] }); }
+  function showLines(boats) { const P = RH.REGATTAS[0].stages.map(g => [g.marks[0].lat, g.marks[0].lon]).concat(boats === true ? [...R.snap.boats.values()].map(b => [b.lat, b.lon]) : []), s = document.querySelector('#sheet'); if (innerWidth <= 700 && s) s.classList.add('hidden'); map.fitBounds(L.latLngBounds(P).pad(boats === true ? 0.05 : 0.9), { paddingBottomRight: [innerWidth > 700 && s && !s.classList.contains('hidden') ? innerWidth - s.getBoundingClientRect().left : 0, 0] }); }
 
   // ---------- rankings ----------
   function rankHtml() {
@@ -263,7 +276,7 @@ export function initRace(A) {
       ${showBar()}${R.view === 'rank' ? rankHtml() : R.view === 'cmp' ? cmpHtml() : simHtml()}`;
     e.scrollTop = top;
     const q = (s, f) => e.querySelectorAll(s).forEach(f);
-    e.querySelector('[data-race]').onchange = x => { stop(); R.race = RC.RACES[x.target.value]; settings.raceId = R.race.id; saveSettings(); Object.assign(R, { t: null, snap: null, irc: null, prevSnap: null, from: null, to: null, ref: null }); R.names.clear(); load(); };
+    e.querySelector('[data-race]').onchange = x => { stop(); R.race = RC.RACES[x.target.value]; settings.raceId = R.race.id; saveSettings(); Object.assign(R, { look: false, t: null, snap: null, irc: null, prevSnap: null, from: null, to: null, ref: null }); R.names.clear(); load(); };
     q('[data-v]', b => b.onclick = () => { R.view = b.dataset.v; render(); }); q('[data-cat]', b => b.onclick = () => { R.cat = b.dataset.cat; render(); });
     q('[data-win]', b => b.onclick = () => { R.win = +b.dataset.win; R.from = R.to = null; load(); });
     q('tr[data-e], .rchips [data-e]', x => x.onclick = () => toggle(+x.dataset.e)); q('tr[data-r]', x => x.onclick = () => { const b = R.snap && R.snap.boats.get(+x.dataset.r); if (b && b.lat != null) map.panTo([b.lat, b.lon]); });
@@ -272,6 +285,7 @@ export function initRace(A) {
     const s = e.querySelector('[data-t]'); if (s) { s.oninput = () => { R.t = R.race.start + s.value * 600000; e.querySelector('.rtimeTxt').textContent = timeTxt(); }; s.onchange = () => seek(R.race.start + s.value * 600000); }
     q('[data-only]', b => b.onclick = () => setOnly(b.dataset.only === '1'));
     q('[data-add]', x => x.onchange = () => { const v = x.value; if (v === 'none') { mine(); sel().length = 0; saveSettings(); refresh(); } else if (v === 'top') { mine(); const s = sel(); s.length = 0; order().slice(0, 10).forEach((id, i) => s.push({ e: id, c: i < COL.length ? i : -1 })); saveSettings(); refresh(); } else if (v) toggle(+v); });
+    q('[data-look]', b => b.onclick = async () => { R.look = !R.look; if (!R.look) R.trail.clear(); await load(); if (R.look && R.snap) showLines(true); });
     q('[data-lines]', b => b.onclick = showLines);
     const lv = e.querySelector('[data-live]'); if (lv) lv.onclick = () => { stop(); seek(null); }; const pl = e.querySelector('[data-play]'); if (pl) pl.onclick = play;
     if (R.view === 'cmp') drawCharts();

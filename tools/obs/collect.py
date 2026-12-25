@@ -900,5 +900,19 @@ json.dump(hist, open(os.path.join(OUT, 'history.json'), 'w'), separators=(',', '
 json.dump({'created': int(now), 'places': places, 'signals': signals, 'series': series, 'errors': errors, 'skill': SKILL, 'grads': GRADS, 'moja2': MOJA2,
            'note': 'DHMZ izvorni nekontrolirani podaci (plutače i automatske postaje očitane s grafova, plutače vjetar na 3 m); METAR (aerodromi); ARSO (Koper, Portorož); IZOR; nova mreža DHMZ-a putem Crometeo.hr; volonterske postaje: Crometeo.hr (neslužbeno, uz pristanak, samo nekomercijalno).'},
           open(os.path.join(OUT, 'obs.json'), 'w'), separators=(',', ':'), ensure_ascii=False)
+# past.json: the models' wind at the places for the last 12 h, each hour from the newest package made before it. The cloud package starts
+# only ~2 h back; the tab "Odluka" needs 6 h to see which models the stations support (read only by that tab)
+try:
+    h1, past = 3600000, {}
+    made = sorted(fc.values(), key=lambda x: -x['created'])
+    for t in range(int(now * 1000) // h1 * h1 - 12 * h1, int(now * 1000) + h1, h1):
+        for mid in {m for x in made for m in x['models'] if m != 'moja' and m not in EXCLUDE_MODELS}:
+            for x in made:
+                k = (t - x['t0']) // x['step']
+                if x['created'] > max(t, 0) or (t - x['t0']) % x['step'] or not x.get('uv') or k < 0 or mid not in x['models'] or k >= len(x['models'][mid]): continue
+                past.setdefault(mid, {})[str(t)] = {pid: f for pid, f in zip(x['places'], x['models'][mid][k]) if f}; break
+    json.dump({'created': int(now), 'models': past}, open(os.path.join(OUT, 'past.json'), 'w'), separators=(',', ':'), ensure_ascii=False)
+    print('prošli sati modela:', {m: len(v) for m, v in past.items()})
+except Exception as e: print('!! past.json', e)
 print(f'Mjesta: {len(places)} ({len(live_places)} javlja se), signali: {len(signals)}', '|', ' · '.join(s['title'] for s in signals))
 for p in live_places[:60]: print('  ', p['name'], p.get('by'), {k: p.get(k) for k in ('wspd', 'wgust', 'wdir', 'pres', 'dp3', 'hs', 'tair', 'rh')})

@@ -27,7 +27,7 @@ const DAYS = ['ned', 'pon', 'uto', 'sri', 'čet', 'pet', 'sub'];
 // ---------------- persistent settings ----------------
 const DEFAULTS = {
   apiKey: '', efficiency: 100, tackPenaltySec: 25, gybePenaltySec: 20, dtMin: 10, useCurrents: true, wavePenalty: true,
-  quality: 'standard', dlModels: MODELS.filter(m => m.def).map(m => m.id), basemap: 'nautical', seamarks: false,
+  quality: 'standard', dlModels: MODELS.filter(m => m.def).map(m => m.id), basemap: 'nautical', landStyle: 'map', seamarks: false,
   colorOverLand: false, opacity: 0.85, arrows: 'arrows', particles: true, showNumbers: false, layer: 'wind', particleDensity: 1,
   colors: true, hiRes: true, fcDays: 15, draft: 2.6, depthMargin: 1.4, avoidShallow: true, boatId: 'melges40', mmUser: '', mmPass: '',
   ...(RSH ? { boatId: 'bCAY007', mode: 'race', dtMin: 20, ovFleet: true, ovObs: true, tz: 'Europe/Zagreb' } : {}),
@@ -783,16 +783,37 @@ async function openDebrief() {
     await debriefUi.render();
   } catch (e) { noteErr(e); toast('Analiza se nije otvorila: ' + e.message, 5000); }
 }
+// "Odluka": where the models' routes part and which side the measurements support – also read only when opened
+let decisionUi = null;
+async function openDecision() {
+  try {
+    if (!decisionUi) {
+      $('#tab-decision').innerHTML = '<div class="note">Učitavam…</div>';
+      const { initDecision } = await import('./decisiontab.js');
+      decisionUi = initDecision({ L, map, state, course, toast, fmtTime, escH, modelById, mcol, getWorkers, marksForRouting, raceStart, loadObs, closeSheet,
+        models: () => state.set.models.filter(id => !isDerived(id) && id !== 'marine' && state.set.fields[id] && state.set.fields[id].vars && state.set.fields[id].vars.u),
+        routeOpts: () => ({ efficiency: settings.efficiency / 100, tackPenaltySec: settings.tackPenaltySec, gybePenaltySec: settings.gybePenaltySec, dtMin: settings.dtMin, useCurrents: settings.useCurrents, wavePenalty: settings.wavePenalty }),
+        fix: async () => {   // position now + the next mark; GPS goes off again if it was off
+          const off = !gps.on; let f = null; try { f = await gps.waitRoutable(); } catch (e) { toast(gpsErrText(e.message), 8000); } finally { if (off && gps.on && !settings.gps) { gps.stop(); gpsWake(); gpsRender(); } }
+          if (!f) return null; let idx = gpsNextIdx(f); if (idx == null) idx = course.marks.length === 2 ? 1 : legGuess(f);
+          if (!idx) { toast('Ne znam koja je sljedeća oznaka – odaberi je u kartici Routing', 6000); return null; }
+          return { lat: f.lat, lon: f.lon, idx: Math.max(1, Math.min(course.marks.length - 1, idx | 0)) };
+        } });
+      window.ctw.decision = decisionUi;
+    }
+    await decisionUi.render();
+  } catch (e) { noteErr(e); toast('Karta odluka se nije otvorila: ' + e.message, 5000); }
+}
 let raceUi = null;   // Clock the RSH: fleet, rankings, comparisons (js/racetab.js)
 function openSheet(tab) {
   cancelAreaPick();   // never leave a half-done "Odaberi na karti" waiting for the second corner
   if (tab !== 'course' && state.editing) setEditing(false);   // adding marks belongs to the course tab
-  if (['course', 'routing', 'compare', 'race'].includes(tab) && settings.mode !== 'race') setMode('race');
+  if (['course', 'routing', 'compare', 'race', 'decision'].includes(tab) && settings.mode !== 'race') setMode('race');
   $('#sheet').classList.remove('hidden');
   $$('.tabs [data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
   const tb = $$('.tabs [data-tab]').find(b => b.dataset.tab === tab); if (tb) tb.scrollIntoView({ block: 'nearest', inline: 'nearest' });   // not half hidden behind the ✕
   $$('.tabbody').forEach(b => b.classList.toggle('on', b.id === 'tab-' + tab));
-  ({ course: renderCourseTab, routing: renderRoutingTab, compare: renderCompareTab, analysis: renderAnalysisTab, data: renderDataTab, settings: renderSettingsTab, race: () => raceUi && raceUi.render(), acc: () => accUi && accUi.render(), debrief: openDebrief })[tab]();
+  ({ course: renderCourseTab, routing: renderRoutingTab, compare: renderCompareTab, analysis: renderAnalysisTab, data: renderDataTab, settings: renderSettingsTab, race: () => raceUi && raceUi.render(), acc: () => accUi && accUi.render(), debrief: openDebrief, decision: openDecision })[tab]();
 }
 $$('.tabs [data-tab]').forEach(b => b.onclick = () => openSheet(b.dataset.tab));
 // 7.2: closing the panel no longer ends "add marks" – the floating bar on the map stays until "Gotovo"

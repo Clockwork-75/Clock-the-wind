@@ -6,3 +6,5 @@ __pycache__/
 /rsh/data/latest.json
 # relief bundles: made at every publication (tools/pack_relief.py)
 /data/relief/paket*
+# the whole app in one file: made at every publication (tools/pack_shell.cjs)
+ljuska.bin

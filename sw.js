@@ -1,5 +1,5 @@
 // Clock the Wind service worker: app shell offline + cache-as-you-go map tiles.
-const SHELL = 'ctw-shell-v103';
+const SHELL = 'ctw-shell-v104';
 const TILES = 'ctw-tiles-v2';   // v2: old cache may hold CARTO "API key required" tiles
 const ASSETS = [
   './', 'index.html', 'css/app.css', 'manifest.webmanifest',
@@ -29,10 +29,20 @@ const OWN = new Set(ASSETS.map(a => new URL(a, self.location).pathname)), FRESH 
 const within = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('predugo čekanje')), ms))]);
 const sorry = () => new Response('<!DOCTYPE html><html lang="hr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Nema veze</title><body style="margin:0;height:100vh;display:grid;place-items:center;background:#0b1220;color:#e8eef7;font:17px/1.5 -apple-system,system-ui,sans-serif;text-align:center"><div style="padding:24px;max-width:420px"><b style="font-size:21px">Poslužitelj ne odgovara</b><p>Aplikacija još nije spremljena na ovom uređaju, a mreža trenutačno ne daje odgovor. Pokušaj ponovno ili prijeđi na drugu mrežu.</p><button onclick="location.reload()" style="font:600 17px system-ui;padding:12px 22px;border:0;border-radius:12px;background:#3ec1ff;color:#06101f">Pokušaj ponovno</button></div>', { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
 const plain = async r => new Response(await r.blob(), { headers: { 'Content-Type': r.headers.get('Content-Type') || 'application/octet-stream' } });
+// first everything in one file (tools/pack_shell.cjs), then what is still missing file by file; every wait has an end and is repeated
+const bundle = async c => {
+  const r = await within(fetch('ljuska.bin?v=' + SHELL, { cache: 'no-store' }), 20000); if (!r.ok) throw new Error('HTTP ' + r.status);
+  const buf = await within(new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(), 90000), n = new DataView(buf).getUint32(0, true), h = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n)));
+  if (h.shell !== SHELL) throw new Error('druga verzija'); let at = 4 + n;
+  for (const [a, type, size] of h.files) { await c.put(a, new Response(buf.slice(at, at + size), { headers: { 'Content-Type': type } })); at += size; }
+};
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(SHELL).then(async c => {
-    const left = []; for (const a of ASSETS) if (!(await c.match(a))) left.push(a);
-    const next = async () => { while (left.length) { const a = left.shift(), r = await fetch(a + '?v=' + SHELL, { cache: 'no-store' }); if (!r.ok) throw new Error(a + ' HTTP ' + r.status); await c.put(a, await plain(r)); } };
+    const missing = async () => { const left = []; for (const a of ASSETS) if (!(await c.match(a))) left.push(a); return left; };
+    if ((await missing()).length > 5) for (let i = 0; i < 2; i++) try { await bundle(c); break; } catch { /* again, then one by one */ }
+    const left = await missing();
+    const one = async a => { const r = await within(fetch(a + '?v=' + SHELL, { cache: 'no-store' }), 20000); if (!r.ok) throw new Error(a + ' HTTP ' + r.status); await c.put(a, await within(plain(r), 60000)); };
+    const next = async () => { while (left.length) { const a = left.shift(); try { await one(a); } catch { await one(a); } } };
     await Promise.all([next(), next(), next(), next(), next(), next()]);
   }).then(() => self.skipWaiting()));
 });

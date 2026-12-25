@@ -43,6 +43,9 @@ jobs:
         run: |
           bash tools/rsh/assemble.sh
           timeout 60 git fetch -q --depth 1 origin rsh-data && git archive FETCH_HEAD models latest.json | tar x -C rsh/data || echo "bez paketa RSH"
+      - name: Aplikacija u jednoj datoteci (umjesto 40 zahtjeva po uređaju)
+        continue-on-error: true
+        run: node tools/pack_shell.cjs . && node tools/pack_shell.cjs rsh
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

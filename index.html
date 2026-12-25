@@ -20,18 +20,32 @@
   var end = function (e) { if (!me.end) { me.end = e; b.cut = 0; save(); } };
   setTimeout(function () { if (window.ctw) end('u redu'); }, 25000);
   addEventListener('pagehide', function () { end('zatvoreno'); }); document.addEventListener('visibilitychange', function () { if (document.hidden) end('zatvoreno'); });
+  // The program has not come in 8 s (some of its files do not arrive): take the whole app in one file, put it on the device and open it from there.
   setTimeout(function () {
     if (window.ctw || !document.body) return;
     var d = document.createElement('div'); d.id = 'stuck'; d.style.cssText = 'position:fixed;inset:0;z-index:9999;display:grid;place-items:center;background:#0b1220;color:#e8eef7;font:17px/1.5 -apple-system,system-ui,sans-serif;text-align:center';
-    var B = 'style="font:600 17px system-ui;padding:12px 20px;margin:6px;border:0;border-radius:12px;background:#3ec1ff;color:#06101f"';
-    d.innerHTML = '<div style="padding:24px;max-width:440px"><b style="font-size:21px">Otvaranje je zapelo</b><p id="stuckT">Ako ponovni pokušaj ne pomogne, popravak ponovno preuzima datoteke aplikacije. Tvoje staze, postavke i prognoza ostaju.</p><button id="stuckR" ' + B + '>Pokušaj ponovno</button><button id="stuckF" ' + B + '>Popravi</button></div>';
-    document.body.appendChild(d); document.getElementById('stuckR').onclick = function () { location.reload(); };
-    document.getElementById('stuckF').onclick = function () {
-      fetch('manifest.webmanifest?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { if (!r.ok) throw 0; return navigator.serviceWorker.getRegistration(); }).then(function (g) { return g && g.unregister(); })
-        .then(function () { return caches.keys(); }).then(function (k) { return Promise.all(k.filter(function (x) { return x.indexOf(P + '-shell') === 0; }).map(function (x) { return caches.delete(x); })); }).then(function () { location.reload(); })
-        .catch(function () { document.getElementById('stuckT').textContent = 'Popravak treba internet, a poslužitelj sada ne odgovara. Prijeđi na drugu mrežu pa pokušaj ponovno.'; });
+    d.innerHTML = '<div style="padding:24px;max-width:440px"><b style="font-size:21px" id="stuckH">Mreža je spora</b><p id="stuckT"></p><button id="stuckR" hidden style="font:600 17px system-ui;padding:12px 20px;border:0;border-radius:12px;background:#3ec1ff;color:#06101f">Pokušaj ponovno</button></div>';
+    document.body.appendChild(d); var $ = function (x) { return document.getElementById(x); }, busy = false, gone = setInterval(function () { if (window.ctw && !busy) { clearInterval(gone); d.remove(); } }, 300);
+    var limit = function (p, ms) { return Promise.race([p, new Promise(function (_, no) { setTimeout(function () { no(new Error('predugo')); }, ms); })]); };
+    var heal = async function () {
+      var r = await limit(fetch('ljuska.bin?t=' + Date.now(), { cache: 'no-store' }), 20000); if (!r.ok) throw new Error('HTTP ' + r.status);
+      var buf = await limit(new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(), 90000), n = new DataView(buf).getUint32(0, true), h = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n))), at = 4 + n;
+      if (window.ctw) return; busy = true; var c = await caches.open(h.shell);
+      for (var f of h.files) { await c.put(f[0], new Response(buf.slice(at, at + f[2]), { headers: { 'Content-Type': f[1] } })); at += f[2]; }
+      // hand over to the new version; an old one that is stuck waiting for its files does not let go by itself → it is signed off
+      var ready = async function (sec) { for (var i = 0; i < sec * 2; i++) { var k = await navigator.serviceWorker.getRegistration(); if (k && k.active && !k.installing && !k.waiting) return true; await new Promise(function (ok) { setTimeout(ok, 500); }); } return false; };
+      var enroll = async function () { var g = await limit(navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }), 15000); await limit(g.update(), 15000).catch(function () { }); return g; };
+      window.stop(); var g = await enroll();
+      if (!(await ready(6))) { await limit(g.unregister(), 5000).catch(function () { }); await enroll().catch(function () { }); await ready(10); }
+      window.ctwBoot('samopopravak'); location.reload();
     };
-  }, 20000);
+    var go = async function () {
+      $('stuckR').hidden = true; $('stuckH').textContent = 'Mreža je spora'; $('stuckT').textContent = 'Preuzimam aplikaciju u jednom komadu (do 3 MB) i spremam je na uređaj. Ostavi je otvorenu.';
+      for (var i = 0; i < 3; i++) try { return await heal(); } catch (e) { busy = false; }
+      if (!d.isConnected) return; $('stuckH').textContent = 'Poslužitelj ne odgovara'; $('stuckT').textContent = 'Mreža trenutačno ne daje datoteke aplikacije. Prijeđi na drugu mrežu (npr. hotspot s mobitela) i pokušaj ponovno. Tvoje staze, postavke i prognoza ostaju.'; $('stuckR').hidden = false;
+    };
+    $('stuckR').onclick = go; go();
+  }, 8000);
 })();
 </script>
 <meta name="theme-color" content="#0b1220">

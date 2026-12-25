@@ -1,5 +1,5 @@
 // Clock the Wind service worker: app shell offline + cache-as-you-go map tiles.
-const SHELL = 'ctw-shell-v101';
+const SHELL = 'ctw-shell-v102';
 const TILES = 'ctw-tiles-v2';   // v2: old cache may hold CARTO "API key required" tiles
 const ASSETS = [
   './', 'index.html', 'css/app.css', 'manifest.webmanifest',
@@ -26,6 +26,8 @@ self.addEventListener('message', e => { if (e.data === 'relief') e.waitUntil(fet
 // EVERY change of any of these files needs a new number in SHELL – that is what brings it to the devices.
 // './?v=…' goes past copies kept on the way; a half-finished download continues where it stopped.
 const OWN = new Set(ASSETS.map(a => new URL(a, self.location).pathname)), FRESH = /\/data\/(fleet|record)\.json$/;
+const within = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('predugo čekanje')), ms))]);
+const sorry = () => new Response('<!DOCTYPE html><html lang="hr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Nema veze</title><body style="margin:0;height:100vh;display:grid;place-items:center;background:#0b1220;color:#e8eef7;font:17px/1.5 -apple-system,system-ui,sans-serif;text-align:center"><div style="padding:24px;max-width:420px"><b style="font-size:21px">Poslužitelj ne odgovara</b><p>Aplikacija još nije spremljena na ovom uređaju, a mreža trenutačno ne daje odgovor. Pokušaj ponovno ili prijeđi na drugu mrežu.</p><button onclick="location.reload()" style="font:600 17px system-ui;padding:12px 22px;border:0;border-radius:12px;background:#3ec1ff;color:#06101f">Pokušaj ponovno</button></div>', { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
 const plain = async r => new Response(await r.blob(), { headers: { 'Content-Type': r.headers.get('Content-Type') || 'application/octet-stream' } });
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(SHELL).then(async c => {
@@ -59,12 +61,14 @@ self.addEventListener('fetch', e => {
   }
   // app shell: from the device; anything else of ours: network first. An error of the server (too many requests, outage) never
   // replaces a copy we have – the app must open on the water and in the middle of a race
+  // Nothing may wait without end: a silent network (or storage of the device that does not answer) used to leave a black screen
   e.respondWith((async () => {
-    const u = new URL(url), own = u.origin === location.origin, c = await caches.open(SHELL), hit = await c.match(e.request, { ignoreSearch: true });
+    const u = new URL(url), own = u.origin === location.origin, nav = e.request.mode === 'navigate' && own;
+    const hit = await within(caches.open(SHELL).then(c => c.match(e.request, { ignoreSearch: true })), 3000).catch(() => undefined);
     if (hit && own && OWN.has(u.pathname) && !FRESH.test(u.pathname)) return hit;
-    const kept = async () => hit || await caches.match(e.request, { ignoreSearch: true }) || (e.request.mode === 'navigate' && own ? c.match('./') : undefined);
-    let r; try { r = await fetch(e.request, { cache: 'no-cache' }); } catch (x) { const k = await kept(); if (k) return k; throw x; }
-    if (r.ok) { if (own) c.put(e.request, r.clone()).catch(() => {}); return r; }
-    return r.status === 429 || r.status >= 500 ? await kept() || r : r;
+    const kept = async () => hit || await within(caches.match(e.request, { ignoreSearch: true }).then(k => k || (nav ? caches.open(SHELL).then(c => c.match('./')) : undefined)), 3000).catch(() => undefined);
+    let r; try { r = await within(fetch(e.request, { cache: 'no-cache' }), hit ? 6000 : nav ? 12000 : 60000); } catch (x) { const k = await kept(); if (k) return k; if (nav) return sorry(); throw x; }
+    if (r.ok) { if (own) { const copy = r.clone(); caches.open(SHELL).then(c => c.put(e.request, copy)).catch(() => {}); } return r; }
+    return r.status === 429 || r.status >= 500 ? await kept() || (nav ? sorry() : r) : r;
   })());
 });

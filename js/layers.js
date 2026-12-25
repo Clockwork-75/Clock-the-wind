@@ -535,7 +535,7 @@ function drawRelief(ctx, map, R, kind) {
   const put = (name, b, ask) => {
     const x = r(b[0] * S - o.x), y = r(b[1] * S - o.y), x1 = r(b[2] * S - o.x), y1 = r(b[3] * S - o.y);
     if (x > size.x || y > size.y || x1 < 0 || y1 < 0) return;
-    const im = R.get(name, ask); if (im) ctx.drawImage(im, x, y, x1 - x, y1 - y);
+    const im = R.get(name, ask, (x1 - x) * q); if (im) ctx.drawImage(im, x, y, x1 - x, y1 - y);
   };
   const tiles = (pre, lev, list, ask) => { const n = Math.pow(2, lev); for (const [x, y] of list) put(`${pre}${lev}_${x}_${y}`, [x / n, y / n, (x + 1) / n, (y + 1) / n], ask); };
   if (kind === 'sea') { tiles('s', 8, R.idx.sea, true); return; }
@@ -755,7 +755,7 @@ export class ChartLayer {
       octx.putImageData(img, 0, 0);
       ctx.imageSmoothingEnabled = true;
       ctx.drawImage(this.off, -step / 2, -step / 2, g.W * step, g.H * step);
-      if (state.relief) { ctx.save(); ctx.globalCompositeOperation = 'color-burn'; ctx.globalAlpha = Math.max(0.35, Math.min(0.9, 0.9 - (map.getZoom() - 10.5) * 0.3)); drawRelief(ctx, map, state.relief, 'sea');   /* slopes in deeper blue, never grey */ ctx.restore(); }
+      if (state.relief) { ctx.save(); if (state.bathy) { const bb = state.bathy; ctx.beginPath(); ctx.rect(...boxRect(map, [bb.lon0, bb.lat0, bb.lon1, bb.lat1])); ctx.clip(); }   /* beyond our depths the pictures are only stretched edges */ ctx.globalCompositeOperation = 'color-burn'; ctx.globalAlpha = Math.max(0.35, Math.min(0.9, 0.9 - (map.getZoom() - 10.5) * 0.3)); drawRelief(ctx, map, state.relief, 'sea');   /* slopes in deeper blue, never grey */ ctx.restore(); }
       // isobaths (only here when the on-top depth overlay is off)
       if (!state.ovDepth) drawIsobaths(ctx, map, b, false, freeOf(map, state));
     }

@@ -241,17 +241,29 @@ const fromLocalInput = s => { const guess = Date.parse(s + 'Z'); const d = new D
 async function loadRelief() {
   try {
     const idx = await fetch('data/relief/index.json').then(r => r.ok ? r.json() : null); if (!idx || !idx.tiles) return;
-    const imgs = new Map(), cap = innerWidth <= 900 ? 26 : 48; let due = 0;
-    const redraw = () => { clearTimeout(due); due = setTimeout(() => chartLayer.draw(), 60); };
+    const imgs = new Map(), cap = innerWidth <= 900 ? 60 : 110;   /* MB */ let due = 0, round = 0, open = false, tidy = 0;
+    // Room is made only by pictures the last drawings did not use. (Until 25 Dec the oldest went at once: on a 13" iPad one view needs more
+    // pictures than the limit, so each threw out another one that was still needed and they were loaded in circles without end.)
+    const use = e => { if (!open) { open = true; round++; queueMicrotask(() => { open = false; }); } e.r = round; };
+    const mb = e => e.im ? e.im.width * e.im.height * 4e-6 : 0, total = () => [...imgs.values()].reduce((a, e) => a + mb(e), 0);
+    const trim = () => { let m = total(); for (const [k, e] of imgs) { if (m <= cap) break; if (e.r < round && !/(^|\/)(eu|ad)@/.test(k)) { m -= mb(e); imgs.delete(k); drop(e); } } };
+    const redraw = () => { clearTimeout(due); due = setTimeout(() => chartLayer.draw(), 60); clearTimeout(tidy); tidy = setTimeout(trim, 1200); };
     // land from every distance as the topographic map; in the colours of the satellite photograph only when that is chosen in Postavke
-    state.relief = { idx, get(file, ask) {
-      const name = file[0] === 's' || settings.landStyle === 'photo' && state.basemap === 'nautical' ? file : 'topo/' + file; let e = imgs.get(name);
-      if (e) { imgs.delete(name); imgs.set(name, e); return e.ok ? e.im : null; }
-      if (!ask) return null;
-      const im = new Image(); e = { im, ok: false }; imgs.set(name, e);
-      im.src = `data/relief/${name}.webp`;
-      im.decode().then(() => { e.ok = true; redraw(); }).catch(() => { setTimeout(() => imgs.delete(name), 20000); });
-      while (imgs.size > cap) { const k = [...imgs.keys()].find(x => !/(^|\/)(eu|ad)$/.test(x)); imgs.get(k).im.src = ''; imgs.delete(k); }
+    // need = how many pixels of the screen the picture will cover: it is unpacked only that big (1024 px take 4 MB, 256 px a quarter of one)
+    const load = async (url, n) => {
+      if (n < 1024 && window.createImageBitmap) try { const r = await fetch(url); if (r.ok) { const im = await createImageBitmap(await r.blob(), { resizeWidth: n, resizeHeight: n, resizeQuality: 'high' }); if (im.width === n) return im; im.close(); } } catch { /* older Safari: the whole picture */ }
+      const im = new Image(); im.src = url; await im.decode(); return im;
+    };
+    const drop = e => { e.gone = true; if (e.im) { if (e.im.close) e.im.close(); else e.im.src = ''; } };
+    state.relief = { idx, stat: () => ({ n: imgs.size, mb: Math.round(total()) }), get(file, ask, need = 1024) {
+      const name = file[0] === 's' || settings.landStyle === 'photo' && state.basemap === 'nautical' ? file : 'topo/' + file;
+      const tile = /[rs]\d+_/.test(file), n = !tile || need > 640 ? 1024 : need > 320 ? 512 : 256, k = name + '@' + n;
+      let e = imgs.get(k); if (e) { use(e); imgs.delete(k); imgs.set(k, e); if (e.im) return e.im; }
+      if (!e && ask) {
+        e = { im: null }; use(e); imgs.set(k, e); const mine = e;
+        load(`data/relief/${name}.webp`, n).then(im => { mine.im = im; if (mine.gone) drop(mine); else redraw(); }).catch(() => { setTimeout(() => { if (imgs.get(k) === mine) imgs.delete(k); }, 20000); });
+      }
+      if (tile) for (const m of [1024, 512, 256]) { const o = m !== n && imgs.get(name + '@' + m); if (o && o.im) { use(o); return o.im; } }   // until it arrives: the same picture in another size
       return null;
     } };
     chartLayer.draw(); updateLandDetail(); depthLayer.draw();
@@ -275,7 +287,7 @@ async function loadStatic() {
   await loadBoats();
   chartLayer.draw();
   depthLayer.draw();
-  if (!RSH) { loadRelief(); import('./names.js').then(m => m.loadNames()).then(n => { state.names = n; map.attributionControl.addAttribution('Nazivi © OpenStreetMap'); depthLayer.draw(); }).catch(e => console.warn('names', e)); }
+  if (!RSH) { if (!window.ctwLite) loadRelief(); import('./names.js').then(m => m.loadNames()).then(n => { state.names = n; map.attributionControl.addAttribution('Nazivi © OpenStreetMap'); depthLayer.draw(); }).catch(e => console.warn('names', e)); }
 }
 function rebuildMask() {
   if (!state.bathy) return;
@@ -2637,6 +2649,8 @@ function viewCheck() {
   const t0 = st.time; setTime(t0 + 2 * H); const h1 = hash(); setTime(t0);
   L.push(`Slika vjetra: platno ${cv ? cv.width + '×' + cv.height : 'nema'}, obojenih uzoraka ${h0[1]} · nacrtano za +2 h ${h0[0] === h1[0] ? 'ISTO' : 'drugačije'}`);
   L.push(`Replay: ${rp.on ? 'radi' : 'stoji'} · iscrtavanja ${rp.full} · obnova platna ${rp.heal} · svakih ${Math.round(rp.every)} ms · brzina ${replaySpeed()} s/s`);
+  const ob = window.ctwBoot && ctwBoot(); if (ob) { L.push('Otvaranja: ' + ob.log.slice().reverse().map(x => `${fmtTime(x.t, false)} ${x.end || 'prekinuto'} (${x.at}${x.s ? ' ' + x.s + ' s' : ''})`).join(' · ')); if (ob.lite) { delete ob.lite; ctwBoot('prikaz'); if (window.ctwLite) L.push('Puni prikaz je opet uključen – zatvori aplikaciju i otvori je ponovno.'); } }
+  if (state.relief) L.push(`Slike reljefa u memoriji: ${state.relief.stat().n} (${state.relief.stat().mb} MB)`);
   L.push(errLog.length ? 'Greške: ' + errLog.join(' | ') : 'Greške: nema');
   return L;
 }
@@ -2931,7 +2945,7 @@ function renderSettingsTab() {
   const tz = el.querySelector('#tzSel'); if (tz) tz.onchange = () => { TZ = settings.tz = tz.value; saveSettings(); setTime(state.time); renderSettingsTab(); };
   el.querySelector('#introPlay').onclick = () => playIntro({ force: true });
   bindCwDelete(el); if (GPS_UI) bindGpsSettings(el); if (RSH) bindBoatPicker(el, renderSettingsTab);
-  el.querySelector('#clearData').onclick = async () => { if (!confirm('Obrisati spremljene prognoze i rute?')) return; await kv.del('forecast:latest'); await kv.del('routes:savedByCourse'); await kv.del('routes:saved'); await kv.del('routes:latest'); state.routes = {}; state.routesSaved = false; drawRoutes(); useSet(null); toast('Obrisano'); };
+  el.querySelector('#clearData').onclick = async () => { if (!confirm('Obrisati spremljene prognoze i rute?')) return; await kv.del('forecast:latest'); for (const k of await kv.keys()) if (String(k).startsWith('fc:')) await kv.del(k); await kv.del('routes:savedByCourse'); await kv.del('routes:saved'); await kv.del('routes:latest'); state.routes = {}; state.routesSaved = false; drawRoutes(); useSet(null); toast('Obrisano'); };
   drawPolarChart($('#polarChart'));
   if ($('#xoverChart')) drawXover($('#xoverChart'));
 }
@@ -3348,6 +3362,8 @@ addEventListener('online', netStatus); addEventListener('offline', netStatus); n
 
 // ---------------- boot ----------------
 (async function boot() {
+  const step = window.ctwBoot || (() => {}); step('program');
+  await new Promise(r => { setTimeout(r, 500); requestAnimationFrame(() => requestAnimationFrame(r)); });   // first show something, then the heavy work
   drawCourse();
   renderLegend();
   state.native = await nativeAvailable();
@@ -3358,16 +3374,16 @@ addEventListener('online', netStatus); addEventListener('offline', netStatus); n
   // v2.3.2: the cloud package (ICON-2I, ICON-D2, ICON-EU, ECMWF, GFS · up to 15 days · no limits) is the source for everyone
   if (!store.getItem('ctw.v232src')) { settings.source = 'cloud'; store.setItem('ctw.v232src', '1'); }
   // remove copies of earlier cloud packages that older versions left in the browser cache (they filled the storage)
-  if ('caches' in window) caches.keys().then(ks => ks.forEach(k => caches.open(k).then(c => c.keys().then(rs => rs.forEach(r => { if (/\.ctw(\?|$)|[?&]t=\d/.test(r.url)) c.delete(r); }))))).catch(() => {});
+  if ('caches' in window && !store.getItem('ctw.oldpkgs')) caches.keys().then(ks => ks.forEach(k => caches.open(k).then(c => c.keys().then(rs => rs.forEach(r => { if (/\.ctw(\?|$)|[?&]t=\d/.test(r.url)) c.delete(r); }))))).then(() => store.setItem('ctw.oldpkgs', '1')).catch(() => {});   // once: going through every saved map tile at each opening is slow
   if (state.native) {
     if (!settings.source) settings.source = 'direct';
     if (!settings.directModels) settings.directModels = DIRECT.map(m => m.id);
   }
   if (!settings.directModels) settings.directModels = ['dir_ecmwf', 'dir_gfs'];   // iPhone/Safari: the two official sources with CORS
   saveSettings();
-  await loadStatic();
+  await loadStatic(); step('karta');
   workers.forEach(w => w.postMessage({ cmd: 'mask', mask: state.mask }));
-  const set = await loadForecast().catch(() => null);
+  const set = await loadForecast().catch(() => null); step('prognoza');
   await kv.del('routes:latest').catch(() => {});   // earlier versions saved every calculation automatically – gone for good
   const one = await kv.get('routes:saved').catch(() => null);
   if (one && one.course && one.routes) { const m = await savedMap(); m[courseKey(one.course)] = one; await kv.set('routes:savedByCourse', m); }
@@ -3382,7 +3398,8 @@ addEventListener('online', netStatus); addEventListener('offline', netStatus); n
   } catch (e) { noteErr(e); }
   if (set) useSet(set); else renderChips();
   if (set) await showSavedRoutes();   // routes come back only if you saved them for this regatta
-  particleLayer.start();
+  particleLayer.start(); step('prikaz');
+  if (window.ctwLite) toast('Lakši prikaz: zadnja dva otvaranja su se prekinula. Puni prikaz vraća se sam za 24 sata, ili odmah u Postavkama → Provjera prikaza', 9000);
   // GPS: the saved track comes back; the position itself is never switched on by the app (7.4.1, it costs battery) –
   // only by your tap on ⌖ / „Odavde, sada”, and only until the app is closed
   gps.loadTrack(await kv.get('gps:track').catch(() => null)); gpsDrawTrack();
@@ -3404,7 +3421,7 @@ addEventListener('online', netStatus); addEventListener('offline', netStatus); n
   setTimeout(() => { map.invalidateSize(); if (RSH || map.getZoom() < 7) home(); maybeFillWindow(200); }, 600);
   if (settings.source === 'cloud' && navigator.onLine && (!state.set || state.set.source !== 'cloud')) setTimeout(() => doDownload().catch(() => {}), 1200);
   // a saved cloud forecast older than 3 h: fetch the newer package quietly (routes and view stay)
-  else if (settings.source === 'cloud' && navigator.onLine && state.set && Date.now() - (+state.set.created || 0) > 3 * 3600000)
+  else if (!window.ctwLite && settings.source === 'cloud' && navigator.onLine && state.set && Date.now() - (+state.set.created || 0) > 3 * 3600000)
     setTimeout(() => loadCloud(null, null, true).then(() => toast('Prognoza osvježena iz oblaka', 2500)).catch(() => {}), 1500);
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     // a new version takes over by itself: when the new service worker is active the app reloads once (no double restart)

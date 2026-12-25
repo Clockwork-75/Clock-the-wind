@@ -366,15 +366,19 @@ CLOUD_MODELS.filter(m => m.color).forEach(registerModel);
 // Clock the RSH: its package is built by its own job and kept on the branch rsh-data (the copy next to the app is the reserve)
 const RSH_DATA = 'https://raw.githubusercontent.com/Clockwork-75/Clock-the-wind/rsh-data/';
 const cloudBase = cloudUrl => { if (RSH && /github\.io$/.test(location.hostname)) return RSH_DATA; const onPages = /github\.io$/.test(location.hostname); return onPages ? new URL('data/', location.href.replace(/[^/]*$/, '')).href : (cloudUrl || CLOUD_DEFAULT).replace(/[^/]*$/, ''); };
-async function fetchGz(url, native) {
+let unpacking = Promise.resolve();   // the models are downloaded together but unpacked one after another (memory on iPhone and iPad)
+const inTurn = fn => { const p = unpacking.then(fn); unpacking = p.catch(() => {}); return p; };
+async function fetchGz(url, native, then = b => b) {
   let r = null;
   try { r = await fetch(url + (url.includes('?') ? '&' : '?') + 't=' + Date.now(), { cache: 'no-store' }); } catch { r = null; }
   if ((!r || !r.ok) && native && !/github\.io$/.test(location.hostname)) r = await fetch(`/proxy?u=${encodeURIComponent(url)}`, { cache: 'no-store' });
   if (!r || !r.ok) throw new Error(`paket iz oblaka nije dostupan${r ? ` (${r.status})` : ''}`);
-  let buf = await r.arrayBuffer();
-  const h = new Uint8Array(buf, 0, 2);
-  if (h[0] === 0x1f && h[1] === 0x8b) buf = await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
-  return buf;
+  let raw = await r.arrayBuffer();
+  return inTurn(async () => {
+    let buf = raw; raw = null; const h = new Uint8Array(buf, 0, 2);
+    if (h[0] === 0x1f && h[1] === 0x8b) buf = await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+    return then(buf);
+  });
 }
 export async function fetchCloudModels(cloudUrl, ids, native, progress = () => {}) {
   let base = cloudBase(cloudUrl);
@@ -387,7 +391,7 @@ export async function fetchCloudModels(cloudUrl, ids, native, progress = () => {
   const mb = index.models.filter(m => want.includes(m.id)).reduce((a, m) => a + m.mb, 0);
   progress(null, `Preuzimam iz oblaka: ${want.filter(id => id !== 'marine').length} modela, ~${mb.toFixed(0)} MB…`);
   let done = 0;
-  const parts = await Promise.all(want.map(async id => { const buf = await fetchGz(base + 'models/' + id + '.ctw', native); progress(++done / want.length, null); if (!isPackage(buf)) throw new Error('neispravan paket'); return importPackage(buf); }));
+  const parts = await Promise.all(want.map(async id => { const part = await fetchGz(base + 'models/' + id + '.ctw', native, buf => { if (!isPackage(buf)) throw new Error('neispravan paket'); return importPackage(buf); }); progress(++done / want.length, null); return part; }));
   const set = { ...parts[0], fields: {}, models: [] };
   for (const p of parts) { Object.assign(set.fields, p.fields); for (const id of p.models) if (!set.models.includes(id)) set.models.push(id); }
   set.models = have.filter(id => set.models.includes(id));

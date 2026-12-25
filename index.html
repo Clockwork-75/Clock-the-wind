@@ -4,6 +4,35 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <title>Clock the Wind</title>
+<style>html { background: #0b1220; }</style>
+<script>
+// Diary of the openings (kept on the device only, shown in Postavke → Provjera prikaza) and a way out instead of an empty screen.
+(function () {
+  var rsh = document.documentElement.dataset.app === 'rsh', P = rsh ? 'rsh' : 'ctw', K = P + '.boot', b = {}, now = Date.now();
+  try { b = JSON.parse(localStorage.getItem(K)) || {}; } catch (e) { }
+  var log = b.log || (b.log = []), cut = function (x) { return x && !x.end; }, save = function () { try { localStorage.setItem(K, JSON.stringify(b)); } catch (e) { } };
+  // two openings in a row that broke off (not closed by you) → for one day a lighter picture: no relief, no automatic download
+  if (cut(log[log.length - 1]) && cut(log[log.length - 2])) b.lite = now;
+  window.ctwLite = !!b.lite && now - b.lite < 86400000;
+  var me = { t: now, at: 'stranica' }; log.push(me); while (log.length > 10) log.shift(); save();
+  window.ctwBoot = function (at) { if (at) { me.at = at; me.s = Math.round((Date.now() - now) / 100) / 10; save(); } return b; };
+  var end = function (e) { if (!me.end) { me.end = e; save(); } };
+  setTimeout(function () { if (window.ctw) end('u redu'); }, 25000);
+  addEventListener('pagehide', function () { end('zatvoreno'); }); document.addEventListener('visibilitychange', function () { if (document.hidden) end('zatvoreno'); });
+  setTimeout(function () {
+    if (window.ctw || !document.body) return;
+    var d = document.createElement('div'); d.id = 'stuck'; d.style.cssText = 'position:fixed;inset:0;z-index:9999;display:grid;place-items:center;background:#0b1220;color:#e8eef7;font:17px/1.5 -apple-system,system-ui,sans-serif;text-align:center';
+    var B = 'style="font:600 17px system-ui;padding:12px 20px;margin:6px;border:0;border-radius:12px;background:#3ec1ff;color:#06101f"';
+    d.innerHTML = '<div style="padding:24px;max-width:440px"><b style="font-size:21px">Otvaranje je zapelo</b><p id="stuckT">Ako ponovni pokušaj ne pomogne, popravak ponovno preuzima datoteke aplikacije. Tvoje staze, postavke i prognoza ostaju.</p><button id="stuckR" ' + B + '>Pokušaj ponovno</button><button id="stuckF" ' + B + '>Popravi</button></div>';
+    document.body.appendChild(d); document.getElementById('stuckR').onclick = function () { location.reload(); };
+    document.getElementById('stuckF').onclick = function () {
+      fetch('manifest.webmanifest?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { if (!r.ok) throw 0; return navigator.serviceWorker.getRegistration(); }).then(function (g) { return g && g.unregister(); })
+        .then(function () { return caches.keys(); }).then(function (k) { return Promise.all(k.filter(function (x) { return x.indexOf(P + '-shell') === 0; }).map(function (x) { return caches.delete(x); })); }).then(function () { location.reload(); })
+        .catch(function () { document.getElementById('stuckT').textContent = 'Popravak treba internet, a poslužitelj sada ne odgovara. Prijeđi na drugu mrežu pa pokušaj ponovno.'; });
+    };
+  }, 20000);
+})();
+</script>
 <meta name="theme-color" content="#0b1220">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">

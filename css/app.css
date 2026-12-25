@@ -614,23 +614,3 @@ table.cmp.reality tr.real td { background: rgba(0, 230, 118, .12); }
 #editBar .btn { margin: 0; min-height: 34px; padding: 4px 14px; }
 body.editing .leaflet-routes-pane, body.editing .leaflet-routes-pane *, body.editing .leaflet-live-pane, body.editing .leaflet-live-pane *, body.editing .leaflet-tooltip-pane, body.editing .leaflet-tooltip-pane * { pointer-events: none !important; }
 @media (max-width: 700px) { body.editing #toast { top: calc(124px + var(--sat)); } }
-
-/* ---------- 7.6: measurements that would cover another label, screen modes ---------- */
-.obsdot { position: absolute; transform: translate(-50%, -50%); padding: 8px; cursor: pointer; pointer-events: auto; }
-.obsdot i { display: block; width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid #0a1426; box-shadow: 0 0 0 1px #ffffffb0; }
-.obsdot.vol i { width: 7px; height: 7px; }
-#nightVeil { display: none; position: fixed; inset: 0; z-index: 9000; pointer-events: none; background: rgb(255, 92, 48); mix-blend-mode: multiply; }
-body[data-view="night"] #nightVeil { display: block; }
-body[data-view="night"] { --glass: rgba(8, 11, 18, .94); --glass-2: rgba(16, 20, 30, .95); --text: #c9ced6; --line: rgba(255, 255, 255, .16); }
-body[data-view="night"] { --accent: #ffb08a; --good: #e8ecf2; }
-body[data-view="night"] #obsCard .best { color: #fff; }
-body[data-view="night"] #map, body[data-view="night"] .leaflet-container { background: #474e5a !important; }
-body[data-view="night"] .leaflet-tile-pane { filter: brightness(.4); }
-body[data-view="sun"] { --glass: #000; --glass-2: #000; --text: #fff; --muted: #e3e9f1; --line: rgba(255, 255, 255, .5); --accent: #59d4ff; }
-body[data-view="sun"] .glass, body[data-view="night"] .glass { backdrop-filter: none; -webkit-backdrop-filter: none; }
-body[data-view="sun"] #layerbar button.on, body[data-view="sun"] #layerbar .tgl.on { background: #fff; color: #000; }
-body[data-view="sun"] #layerbar button.on svg { color: #000; }
-body[data-view="sun"] .tl-time { font-size: 20px; font-weight: 800; }
-body[data-view="sun"] .tl-info, body[data-view="sun"] #obsCard { font-size: 13.5px; }
-body[data-view="sun"] .obsm { font-size: 14px; font-weight: 800; text-shadow: 0 0 2px #000, 0 0 2px #000, 0 0 3px #000, 0 0 4px #000; }
-body[data-view="sun"] .obsm svg { width: 32px; height: 32px; }

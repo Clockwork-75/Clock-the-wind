@@ -143,7 +143,7 @@ function applyBasemap() {
     add(L.tileLayer.wms(EMODNET, { layers: 'emodnet:contours', format: 'image/png', transparent: true, pane: 'labels', maxZoom: 17 }));
     add(L.tileLayer.wms(EMODNET, { layers: 'coastlines', styles: '', format: 'image/png', transparent: true, pane: 'labels', maxZoom: 17 }));
   } else {
-    map.attributionControl.addAttribution(RSH ? 'Dubine © Geoscience Australia · Obala © OpenStreetMap · Mjerenja © Bureau of Meteorology · Modeli: Open-Meteo · Utrka: CYCA' : 'Dubine © EMODnet Bathymetry · Obala © GSHHG/OSM · Reljef: Copernicus EU-DEM, SRTM (Terrain Tiles)');
+    map.attributionControl.addAttribution(RSH ? 'Dubine © Geoscience Australia · Obala © OpenStreetMap · Mjerenja © Bureau of Meteorology · Modeli: Open-Meteo · Utrka: CYCA' : 'Dubine © EMODnet Bathymetry · Obala © GSHHG/OSM');
   }
   if (settings.seamarks) add(L.tileLayer('https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png', { pane: 'labels', maxZoom: 18, attribution: '© OpenSeaMap' }));
   document.body.dataset.basemap = state.basemap;
@@ -159,28 +159,25 @@ const DETAIL_TILES = {
   offline: { base: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', labels: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}', hill: 0.22, maxNative: 16 },
 };
 const HILLSHADE = 'https://server.arcgisonline.com/ArcGIS/rest/services/Elevation/World_Hillshade/MapServer/tile/{z}/{y}/{x}';
-let detailLayers = [], detailKey = '', detailReady = false;
+let detailLayers = [], detailKey = '';
 function updateLandDetail() {
   const d = DETAIL_TILES[state.basemap];
-  const on = !!d && settings.landDetail !== false && navigator.onLine && state.view !== 'night' && map.getZoom() >= LAND_DETAIL_Z - 0.01;
+  const on = !!d && settings.landDetail !== false && navigator.onLine && map.getZoom() >= LAND_DETAIL_Z - 0.01;
   const key = on ? state.basemap : '';
   if (key !== detailKey) {
     detailLayers.forEach(l => map.removeLayer(l)); detailLayers = [];
     if (on) {
       const attr = '© Esri, HERE, Garmin, © OpenStreetMap';
-      const base = L.tileLayer(d.base, { maxZoom: 19, maxNativeZoom: d.maxNative || 19, attribution: attr }); detailReady = false; let got = 0;
-      // until the tiles are really here (weak signal: maybe never) the land keeps our own relief
-      base.on('tileload', () => { got++; }); base.on('load', () => { if (got && !detailReady && detailLayers.includes(base)) { detailReady = true; updateLandDetail(); } });
-      detailLayers.push(base.addTo(map));
+      detailLayers.push(L.tileLayer(d.base, { maxZoom: 19, maxNativeZoom: d.maxNative || 19, attribution: attr }).addTo(map));
       if (d.hill) detailLayers.push(L.tileLayer(HILLSHADE, { maxZoom: 19, maxNativeZoom: 15, opacity: d.hill, className: 'ctw-hill' }).addTo(map));
       if (d.labels) detailLayers.push(L.tileLayer(d.labels, { pane: 'labels', maxZoom: 19, maxNativeZoom: d.maxNative || 19 }).addTo(map));
     }
     detailKey = key;
   }
-  const show = on && (detailReady || !state.relief), changed = state.landDetail !== show;
-  state.landDetail = show;
-  document.body.classList.toggle('land-detail', show);
-  if (changed && chartLayer) { chartLayer.draw(); if (state.relief) depthLayer.draw(); }
+  const changed = state.landDetail !== on;
+  state.landDetail = on;
+  document.body.classList.toggle('land-detail', on);
+  if (changed && chartLayer) chartLayer.draw();
 }
 map.on('zoomend', updateLandDetail);
 addEventListener('online', () => updateLandDetail()); addEventListener('offline', () => updateLandDetail());
@@ -235,28 +232,6 @@ const dirArrow = deg => `<span class="arrowglyph" style="transform:rotate(${deg}
 const localInputValue = t => { const d = new Date(t); const off = new Date(d.toLocaleString('en-US', { timeZone: TZ })) - new Date(d.toLocaleString('en-US', { timeZone: 'UTC' })); return new Date(t + off).toISOString().slice(0, 16); };
 const fromLocalInput = s => { const guess = Date.parse(s + 'Z'); const d = new Date(guess); const off = new Date(d.toLocaleString('en-US', { timeZone: TZ })) - new Date(d.toLocaleString('en-US', { timeZone: 'UTC' })); return guess - off; };
 
-// ---------------- relief pictures of the land and the seabed ----------------
-// only what the view needs is read; the images used longest ago are let go (a decoded tile takes 4 MB)
-async function loadRelief() {
-  try {
-    const idx = await fetch('data/relief/index.json').then(r => r.ok ? r.json() : null); if (!idx || !idx.tiles) return;
-    const imgs = new Map(), cap = innerWidth <= 900 ? 26 : 48; let due = 0;
-    const redraw = () => { clearTimeout(due); due = setTimeout(() => chartLayer.draw(), 60); };
-    state.relief = { idx, get(name, ask) {
-      let e = imgs.get(name);
-      if (e) { imgs.delete(name); imgs.set(name, e); return e.ok ? e.im : null; }
-      if (!ask) return null;
-      const im = new Image(); e = { im, ok: false }; imgs.set(name, e);
-      im.src = `data/relief/${name}.webp`;
-      im.decode().then(() => { e.ok = true; redraw(); }).catch(() => { setTimeout(() => imgs.delete(name), 20000); });
-      while (imgs.size > cap) { const k = [...imgs.keys()].find(x => x !== 'eu' && x !== 'ad'); imgs.get(k).im.src = ''; imgs.delete(k); }
-      return null;
-    } };
-    chartLayer.draw(); updateLandDetail(); depthLayer.draw();
-    // the rest quietly in the background, once: the relief then works without internet (12 MB)
-    if ('serviceWorker' in navigator && navigator.onLine) setTimeout(() => navigator.serviceWorker.ready.then(r => r.active && r.active.postMessage('relief')).catch(() => {}), 15000);
-  } catch (e) { console.warn('reljef', e); }
-}
 // ---------------- static assets (bathymetry, coast, boats) ----------------
 async function loadStatic() {
   try { const cj = await fetch('data/coast.json').then(r => r.ok ? r.json() : null); if (cj) state.coast = decodeCoast(cj); } catch (e) { console.warn('coast', e); }
@@ -273,7 +248,6 @@ async function loadStatic() {
   await loadBoats();
   chartLayer.draw();
   depthLayer.draw();
-  if (!RSH) loadRelief();
 }
 function rebuildMask() {
   if (!state.bathy) return;
@@ -638,17 +612,6 @@ settings.ovRain = false;   // rain is never drawn over the wind any more: it is 
   state[k] = !!settings[k];
   $(id).onclick = () => { state[k] = settings[k] = !state[k]; saveSettings(); syncToggles(); wxLayer.draw(); chartLayer.draw(); depthLayer.draw(); };
 });
-// screen: day → strong sun (black panels, big arrows and numbers, full colours) → night (everything red and dim: the eyes stay used to the dark)
-const VIEWS = ['day', 'sun', 'night'], VIEW_NAME = { day: 'Dan', sun: 'Sunce', night: 'Noć' };
-function setView(v, say) {
-  if (RSH || !VIEWS.includes(v)) v = 'day';
-  state.view = settings.view = v; document.body.dataset.view = v;
-  $('#viewLbl').textContent = VIEW_NAME[v]; $('#tglView').classList.toggle('on', v !== 'day');
-  updateLandDetail(); chartLayer.draw(); depthLayer.draw(); wxLayer.draw(); if (state.ovObs && state.obs) drawObs();
-  if (say) { saveSettings(); toast({ day: 'Zaslon: dan', sun: 'Zaslon: jako sunce – krupnije i kontrastnije, bez čestica', night: 'Zaslon: noć – crveno i prigušeno, čuva noćni vid' }[v], 3000); const s = $('#viewSel'); if (s) s.value = v; }
-}
-$('#tglView').onclick = () => setView(VIEWS[(VIEWS.indexOf(state.view || 'day') + 1) % 3], true);
-setTimeout(() => { if (settings.view && settings.view !== 'day') setView(settings.view); }, 0);
 $('#tglColors').onclick = () => { state.colors = settings.colors = state.colors === false; saveSettings(); syncToggles(); wxLayer.draw(); };
 // ---------------- live: radar (RainViewer) and lightning (EUMETSAT MTG Lightning Imager) ----------------
 // what is happening NOW – they do not follow the time on the timeline (the forecast layers Kiša / Grmljavina do that)
@@ -2032,32 +1995,18 @@ const arrowSvg = (deg, col) => `<svg viewBox="-10 -10 20 20" style="transform:ro
 function drawObs() {
   obsLayer.clearLayers();
   const card = $('#obsCard');
-  if (!state.ovObs || !state.obs) { card.classList.add('hidden'); if (map.hasLayer(obsLayer)) map.removeLayer(obsLayer); if (state.obsBoxes) { state.obsBoxes = null; chartLayer.draw(); depthLayer.draw(); } return; }
+  if (!state.ovObs || !state.obs) { card.classList.add('hidden'); if (map.hasLayer(obsLayer)) map.removeLayer(obsLayer); return; }
   if (!map.hasLayer(obsLayer)) obsLayer.addTo(map);
   const o = state.obs, f = state.wind;
-  // labels never cover each other: the more important place keeps its arrow and number, the one behind becomes a dot in the colour of its wind
-  // (still tappable) and gets its label back when you zoom in
-  const taken = [], z = map.getZoom(), rk = p => p.off ? 9 : p.stale ? 7 : p.vol ? 5 : p.kind === 'buoy' ? 0 : p.kind === 'lighthouse' ? 1 : 2;
-  const fits = p => {
-    const c = map.project([p.lat, p.lon], z), w = state.view === 'sun' ? 1.25 : 1, h = p.kind === 'buoy' ? 27 : p.vol ? 19 : 23;
-    if (!RSH && taken.some(t => Math.abs(t.x - c.x) < (t.w + 19) * w && Math.abs(t.y - c.y) < (t.h + h) * w)) return false;
-    taken.push({ x: c.x, y: c.y, w: 19, h }); return true;
-  };
-  for (const p of RSH ? o.places : [...o.places].sort((a, b) => rk(a) - rk(b))) {
+  for (const p of o.places) {
     if (RSH && p.kind === 'station' && map.getZoom() < 7.5) continue;   // the whole course on the screen: only the lighthouses
     if (p.vol && (p.off || map.getZoom() < 8)) continue;   // volunteer stations: only zoomed in, and only while they answer
-    if (p.off && !fits(p)) continue;
     if (p.off) {   // the source does not answer: grey, "ne javlja se od …" in the popup
       L.marker([p.lat, p.lon], { pane: 'routes', icon: L.divIcon({ className: 'obsicon', html: `<div class="obsm ${p.kind} off"><i class="calm"></i><b>–</b></div>`, iconSize: [0, 0] }) })
         .on('click', () => showObs(p)).addTo(obsLayer);
       continue;
     }
     const col = p.stale ? '#8a96a8' : speedColor(p.wspd || 0);
-    if (!fits(p)) {
-      L.marker([p.lat, p.lon], { pane: 'routes', zIndexOffset: -2000, icon: L.divIcon({ className: 'obsicon', html: `<div class="obsdot${p.vol ? ' vol' : ''}"><i style="background:${col}"></i></div>`, iconSize: [0, 0] }) })
-        .on('click', () => showObs(p)).addTo(obsLayer);
-      continue;
-    }
     const err = obsModelErr(p, f);
     const lab = `${p.wspd != null ? Math.round(p.wspd) : '–'}${p.wgust != null ? '/' + Math.round(p.wgust) : ''}`;
     const showErr = err && err.vec >= 5 && !(p.vol && !p.ok) && (p.kind !== 'station' || map.getZoom() >= 9);   // the open sea always, coastal stations only zoomed in
@@ -2065,7 +2014,6 @@ function drawObs() {
     L.marker([p.lat, p.lon], { pane: 'routes', icon: L.divIcon({ className: 'obsicon', html, iconSize: [0, 0] }) })
       .on('click', () => showObs(p)).addTo(obsLayer);
   }
-  state.obsBoxes = RSH ? null : { z, list: taken }; if (!RSH) { chartLayer.draw(); depthLayer.draw(); }   // names of places and depths step aside
   const age = Math.round((Date.now() / 1000 - o.created) / 60);
   const rank = obsRank().slice(0, 4);
   const sig = (o.signals || []).slice(0, 5);
@@ -2579,7 +2527,7 @@ function windOfRoute() {
 function viewCheck() {
   const st = state, s = st.set, H = 3600000, L = [];
   L.push(`GPS: ${gps.status()}${gps.fix ? ` ±${Math.round(gps.fix.acc)} m` : ''} · primljeno ${gps.count}, odbačeno ${gps.rejected} · trag ${gps.track.length}`);
-  L.push(`Verzija 7.6 · izvor ${s ? s.source || s.quality : '–'} · paket izrađen ${s && s.created ? fmtTime(+s.created) : '–'}`);
+  L.push(`Verzija 7.5.1 · izvor ${s ? s.source || s.quality : '–'} · paket izrađen ${s && s.created ? fmtTime(+s.created) : '–'}`);
   if (!s || !st.wind) { L.push('Nema prognoze na karti'); return L; }
   const f = st.wind, ft = f.times, step = ft.length > 1 ? (ft[1] - ft[0]) / H : 0;
   L.push(`Karta: ${modelById(st.modelId).name} (${st.modelId}) · sloj ${st.layer} · polje je model iz paketa: ${s.fields[st.modelId] === f ? 'da' : 'NE'}`);
@@ -2824,7 +2772,6 @@ function renderSettingsTab() {
       ${opt('nautical', 'Nautička – dubine i izobate (offline)')}${opt('offline', 'Tamna obala (offline)')}
       ${RSH ? '' : opt('emodnet', 'EMODnet batimetrija + OSM obala (online)')}${opt('dark', 'Tamna (online)')}${opt('light', 'Svijetla (online)')}${opt('sat', 'Satelit (online)')}</select></div>
     <div class="row"><label>Detaljno kopno pri zumiranju (mjesta, ceste, reljef – online)</label><input type="checkbox" id="landDet" ${settings.landDetail !== false ? 'checked' : ''}></div>
-    ${RSH ? '' : `<div class="row"><label>Zaslon</label><select id="viewSel">${VIEWS.map(v => `<option value="${v}" ${v === (state.view || 'day') ? 'selected' : ''}>${{ day: 'Dan', sun: 'Jako sunce', night: 'Noć (crveno)' }[v]}</option>`).join('')}</select></div>`}
     <div class="row"><label>OpenSeaMap oznake (svjetionici, plutače)</label><input type="checkbox" id="seam" ${settings.seamarks ? 'checked' : ''}></div>
     <div class="row"><label>Boje vjetra/valova na karti</label><input type="checkbox" id="colors" ${state.colors !== false ? 'checked' : ''}></div>
     <div class="row"><label>Najviša oštrina iscrtavanja (HD)</label><input type="checkbox" id="hires" ${state.hiRes ? 'checked' : ''}></div>
@@ -2854,14 +2801,11 @@ function renderSettingsTab() {
     <button id="introPlay" class="btn block">Pokaži animaciju</button>
     <button id="viewCheck" class="btn block">Provjera prikaza</button>
     <div id="viewCheckOut" class="note" style="white-space:pre-line;user-select:text;-webkit-user-select:text"></div>
-    <div class="note">${RSH ? "Clock the RSH 1.0" : "Verzija 7.6"} · Instaliraj: Safari → Dijeli → „Dodaj na početni zaslon" (iPhone/iPad) ili Safari → Datoteka → „Dodaj u Dock" (Mac).</div>
+    <div class="note">${RSH ? "Clock the RSH 1.0" : "Verzija 7.5.1"} · Instaliraj: Safari → Dijeli → „Dodaj na početni zaslon" (iPhone/iPad) ili Safari → Datoteka → „Dodaj u Dock" (Mac).</div>
     <h3>Obriši ClockW modele</h3>
     <div id="cwDelBox">${cwDeleteHtml()}</div>
     <h3>Obriši sve</h3>
     <button id="clearData" class="btn warn block">Obriši spremljene prognoze i rute</button>`;
-  if (!RSH) {
-    el.querySelector('#viewSel').onchange = e => setView(e.target.value, true);
-  }
   el.querySelector('#basemap').onchange = e => { state.basemap = settings.basemap = e.target.value; saveSettings(); applyBasemap(); };
   el.querySelector('#seam').onchange = e => { settings.seamarks = e.target.checked; saveSettings(); applyBasemap(); };
   el.querySelector('#landDet').onchange = e => { settings.landDetail = e.target.checked; saveSettings(); updateLandDetail(); toast(e.target.checked ? `Detaljno kopno od zuma ${LAND_DETAIL_Z} (uz internet)` : 'Detaljno kopno isključeno'); };

@@ -1,11 +1,10 @@
 """Clock the Wind – relief of the land (and a soft one of the seabed) as pictures that live inside the app, so mountains and
 islands show from any distance and offline.
-Land: Terrain Tiles on AWS (terrarium; EU-DEM/Copernicus, SRTM and others – open data). Seabed: EMODnet Bathymetry DTM (WCS).
+Land: Terrain Tiles on AWS (terrarium; EU-DEM/Copernicus, SRTM and others – open data). Seabed: the same source.
 Pictures are in Web Mercator, so the app only has to stretch them. 
-→ data/relief/ad.webp, eu.webp and three levels of tiles of 1024 px named by their Web Mercator tile (rZ_X_Y): r8 ≈ 110 m,
-  r9 ≈ 55 m, r10 ≈ 27 m per pixel (= the resolution of the source). Seabed: s8_X_Y from the original EMODnet DTM (~115 m), index.json
+→ data/relief/ad.webp, eu.webp, sea.webp and r8_X_Y.webp (the Croatian coast twice as fine: Web Mercator tiles of zoom 8, 1024 px), index.json
 """
-import functools, io, json, math, time, urllib.request, concurrent.futures as F
+import io, json, math, time, urllib.request, concurrent.futures as F
 import numpy as np
 from PIL import Image
 from scipy.ndimage import gaussian_filter, zoom as nzoom
@@ -13,7 +12,6 @@ URL = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'
 mx = lambda lon: (lon + 180) / 360
 my = lambda lat: (1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2
 unlat = lambda y: math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * y))))
-@functools.lru_cache(maxsize=3000)
 def tile(a):
     z, x, y = a
     for k in range(4):
@@ -47,82 +45,29 @@ def paint(E, res, ex):
     return Image.fromarray(np.clip(rgb, 0, 255).astype(np.uint8))
 info = {}
 import os, shutil
-
-
 shutil.rmtree('data/relief', ignore_errors=True); os.makedirs('data/relief')
 def save(im, name, box, q, fade=0):
     if fade:     # soft edges: the pictures melt into each other and into the plain land around
         a = np.minimum(np.minimum(np.arange(im.height), np.arange(im.height)[::-1])[:, None], np.minimum(np.arange(im.width), np.arange(im.width)[::-1])[None])
         im.putalpha(Image.fromarray((np.clip(a / fade, 0, 1) * 255).astype(np.uint8)))
     im.save(f'data/relief/{name}.webp', quality=q, method=6)
-    info[name] = {'box': [round(v, 8) for v in box], 'w': im.width, 'h': im.height}; print(name, im.size, os.path.getsize(f'data/relief/{name}.webp') // 1024, 'kB', flush=True)
-GR = 40075016.7 * math.cos(math.radians(44))
-E9, box = mosaic(9, 11.2, 40.9, 20.4, 46.8)
-k = .78; E = nzoom(gaussian_filter(E9, .5), k, order=1)
-save(paint(E, GR / (512 * 256) / k, 1.5), 'ad', box, 76, 70)
-E, bx = mosaic(6, -8, 32, 32, 50); save(paint(E, GR / (64 * 256), 3.6), 'eu', bx, 72, 90)
-# how far from the sea a place is (from the coarse elevations): the finest tiles only along the coast
-P9 = 512 * 256; ox, oy = round(box[0] * P9), round(box[1] * P9); sea = E9[::8, ::8] <= 0
-from scipy.ndimage import label, distance_transform_edt
-lb, n = label(sea); big = np.argmax(np.bincount(lb.ravel())[1:]) + 1; km = distance_transform_edt(lb != big) * 8 * GR / P9 / 1000; print('more', round((lb == big).mean(), 2), 'km max', km.max())
-def near(z, x, y):
-    if z < 8: return 0, 1
-    # (km to the open sea, share of land) of a tile
-    s = 512 * 256 / 2 ** z; a, b, c, d = [int(v / 8) for v in (y * s - oy, (y + 1) * s - oy, x * s - ox, (x + 1) * s - ox)]
-    a, c = max(a, 0), max(c, 0); q = km[a:b + 1, c:d + 1]; e = E9[a * 8:(b + 1) * 8, c * 8:(d + 1) * 8]; return (q.min(), (e > 0).mean()) if q.size else (1e9, 0)
-def one(a):
-    z, x, y, ex_, q = a; n = 2 ** (z + 2); M = np.zeros((1536, 1536), np.float32)
-    for j in range(-1, 5):
-        for i in range(-1, 5): M[(j + 1) * 256:(j + 2) * 256, (i + 1) * 256:(i + 2) * 256] = tile((z + 2, x * 4 + i, y * 4 + j))[1]
-    M = M[240:1296, 240:1296]
-    if (M[16:-16, 16:-16] > 2).mean() < .0003: return None
-    im = paint(gaussian_filter(M, .5), GR / (n * 256), ex_).crop((16, 16, 1040, 1040)); fn = f'data/relief/r{z}_{x}_{y}.webp'; im.save(fn, quality=q, method=5); return x, y, os.path.getsize(fn)
-def level(z, w, s, e, n, dist, ex_, q):
-    N = 2 ** z; L = [(z, x, y, ex_, q) for x in range(int(mx(w) * N), int(mx(e) * N) + 1) for y in range(int(my(n) * N), int(my(s) * N) + 1) if near(z, x, y)[0] <= dist]
-    with F.ThreadPoolExecutor(24) as ex: R = [r for r in ex.map(one, L) if r]
-    info.setdefault('tiles', {})[str(z)] = [[r[0], r[1]] for r in R]; print('razina', z, len(L), '→', len(R), 'pločica', sum(r[2] for r in R) // 1024, 'kB', flush=True)
-level(6, 5.5, 34.5, 27.5, 48.0, 1e8, 2.4, 70)
-level(8, 12.0, 41.3, 19.6, 45.95, 150, 1.3, 80)
-level(9, 12.6, 41.6, 19.6, 45.95, 70, 1.12, 80)
-level(10, 13.2, 41.75, 19.4, 45.9, 28, .95, 78)
-# ---- seabed: the original survey grid, light from the north-west; two scales, so both the shelf edges and the small rocks and canals show
-W, S, E_, N = 12.0, 41.6, 19.9, 46.0; R = 960      # 1/16 minute
-def wcs(t):
-    w, s, e, n = t
-    u = f'https://ows.emodnet-bathymetry.eu/wcs?service=WCS&version=2.0.1&request=GetCoverage&coverageId=emodnet__mean&subset=Lat({s:.6f},{n:.6f})&subset=Long({w:.6f},{e:.6f})&format=image/tiff'
-    for k_ in range(4):
-        try:
-            with urllib.request.urlopen(u, timeout=90) as r: b = r.read()
-            return t, np.asarray(Image.open(io.BytesIO(b)), np.float32)
-        except Exception as ex_: time.sleep(3); er = ex_
-    raise RuntimeError(f'EMODnet {t}: {er} {b[-400:] if "b" in dir() else ""}')
-cap = urllib.request.urlopen('https://ows.emodnet-bathymetry.eu/wcs?service=WCS&version=2.0.1&request=GetCapabilities', timeout=60).read().decode('utf8', 'replace')
-import re; print('EMODnet slojevi', re.findall(r'CoverageId>([^<]+)', cap)[:80], flush=True)
-nr, nc = round((N - S) * R), round((E_ - W) * R); D = np.full((nr, nc), np.nan, np.float32); st = 1.1; T = []
-y = S
-while y < N - 1e-9:
-    x = W
-    while x < E_ - 1e-9: T.append((x, y, min(x + st, E_), min(y + st, N))); x += st
-    y += st
-with F.ThreadPoolExecutor(4) as ex:
-    for (w, s, e, n), a in ex.map(wcs, T):
-        r0, c0, r1, c1 = round((N - n) * R), round((w - W) * R), min(nr, round((N - s) * R)), min(nc, round((e - W) * R)); h, v = r1 - r0, c1 - c0
-        if r0 == 0 and c0 == 0: print('EMODnet komad', a.shape, 'očekivano', (h, v))
-        D[r0:r1, c0:c1] = a[np.ix_(((np.arange(h) + .5) / h * a.shape[0]).astype(int), ((np.arange(v) + .5) / v * a.shape[1]).astype(int))]
-bad = ~np.isfinite(D) | (D > 0) | (D < -6000); print('EMODnet', D.shape, 'kopno/bez podatka', round(bad.mean(), 3), 'najdublje', D[~bad].min(), flush=True)
-ix = distance_transform_edt(bad, return_distances=False, return_indices=True); D = D[ix[0], ix[1]]      # under the land: the nearest depth, no false cliffs at the coast
-from scipy.ndimage import map_coordinates
-def seabed(x, y):
-    z, px, pad = 8, 1024, 24; q = (np.arange(-pad, px + pad) + .5) / px
-    lon = (x + q) / 256 * 360 - 180; lat = np.array([unlat((y + v) / 256) for v in q])
-    if lon[-1] < W or lon[0] > E_ or lat[0] < S or lat[-1] > N: return None
-    rr, cc = (N - lat) * R - .5, (lon - W) * R - .5; G = map_coordinates(D, np.meshgrid(rr, cc, indexing='ij'), order=1, mode='nearest')
-    B = map_coordinates(bad.astype(np.float32), np.meshgrid(rr, cc, indexing='ij'), order=1, mode='nearest')
-    # slopes of a flat shelf and of the South Adriatic pit in one picture: depth on a square-root-like scale
-    H_ = -26 * np.log1p(np.maximum(-G, 0) / 26); res = GR / (256 * 1024)
-    L = .62 * light(gaussian_filter(H_, .6), res, 40) + .38 * light(gaussian_filter(H_, 4), res, 80)
-    g = np.clip(.965 + (L - 1) * .85, .42, 1.0); g = g + (0.965 - g) * np.clip(B * 1.5, 0, 1)
-    im = Image.fromarray(np.clip(g * 255, 0, 255).astype(np.uint8)).crop((pad, pad, pad + px, pad + px)); fn = f'data/relief/s8_{x}_{y}.webp'; im.convert('RGB').save(fn, quality=78, method=6); return x, y, os.path.getsize(fn)
-R_ = [r for r in (seabed(x, y) for x in range(int(mx(W) * 256), int(mx(E_) * 256) + 1) for y in range(int(my(N) * 256), int(my(S) * 256) + 1)) if r]
-info['sea'] = [[r[0], r[1]] for r in R_]; info['seaBox'] = [W, S, E_, N]; print('dno', len(R_), 'pločica', sum(r[2] for r in R_) // 1024, 'kB')
-json.dump(info, open('data/relief/index.json', 'w'), separators=(',', ':')); print({k_: (v if k_ in ('ad', 'eu') else '…') for k_, v in info.items()})
+    info[name] = {'box': [round(v, 8) for v in box], 'w': im.width, 'h': im.height}; print(name, im.size, os.path.getsize(f'data/relief/{name}.webp') // 1024, 'kB')
+E, box = mosaic(9, 11.2, 40.9, 20.4, 46.8)
+k = .78; E = nzoom(gaussian_filter(E, .5), k, order=1); print('visine', E.min(), E.max())
+save(paint(E, 40075016.7 * math.cos(math.radians(44)) / (512 * 256) / k, 1.5), 'ad', box, 74, 70)
+B = gaussian_filter(np.minimum(E, 0), 5)[::3, ::3]; print('dno', B.min())
+L = light(B, 40075016.7 * math.cos(math.radians(44)) / (512 * 256) / k * 3, 14); save(Image.fromarray(np.clip(255 * np.clip(.93 + (L - 1) * .8, .55, 1), 0, 255).astype(np.uint8)).convert('RGB'), 'sea', box, 60)
+E, box = mosaic(6, -8, 32, 32, 50)
+save(paint(E, 40075016.7 * math.cos(math.radians(44)) / (64 * 256), 6), 'eu', box, 70, 90)
+# the Croatian coast and the open Adriatic islands: twice as fine
+X0, X1, Y0, Y1 = int(mx(12.95) * 256), int(mx(18.7) * 256), int(my(45.6) * 256), int(my(42.15) * 256); tiles = []
+m = 1e-4; E, bx = mosaic(10, X0 / 256 * 360 - 180 + m, unlat((Y1 + 1) / 256) + m, (X1 + 1) / 256 * 360 - 180 - m, unlat(Y0 / 256) - m)
+E = np.pad(E, ((0, (Y1 - Y0 + 1) * 1024 - E.shape[0]), (0, (X1 - X0 + 1) * 1024 - E.shape[1])), mode='edge') if E.shape != ((Y1 - Y0 + 1) * 1024, (X1 - X0 + 1) * 1024) else E
+big = np.asarray(paint(gaussian_filter(E, .6), 40075016.7 * math.cos(math.radians(44)) / (1024 * 256), 1.15)); tot = 0
+for ty in range(Y0, Y1 + 1):
+    for tx in range(X0, X1 + 1):
+        sl = (slice((ty - Y0) * 1024, (ty - Y0 + 1) * 1024), slice((tx - X0) * 1024, (tx - X0 + 1) * 1024))
+        if (E[sl] > 3).mean() < .0004: continue      # open sea only
+        Image.fromarray(big[sl]).save(f'data/relief/r8_{tx}_{ty}.webp', quality=68, method=6); tot += os.path.getsize(f'data/relief/r8_{tx}_{ty}.webp'); tiles.append([tx, ty])
+info['tiles'] = tiles; print('relief pločice', len(tiles), tot // 1024, 'kB', big.shape)
+json.dump(info, open('data/relief/index.json', 'w')); print(info)

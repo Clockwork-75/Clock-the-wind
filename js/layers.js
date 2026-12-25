@@ -142,7 +142,7 @@ export class WeatherLayer {
       const octx = this.off.getContext('2d');
       const img = octx.createImageData(g.W, g.H);
       const d = img.data, lut = layer.scale.lut, out = [];
-      const t = state.time, op = state.view === 'sun' ? 1 : state.opacity;
+      const t = state.time, op = state.opacity;
       for (let y = 0; y < g.H; y++) {
         const lat = g.lats[y];
         for (let x = 0; x < g.W; x++) {
@@ -217,7 +217,7 @@ export class WeatherLayer {
     const { map, state } = this;
     const kind = state.layer;
     if (!['wind', 'gust', 'waves', 'current', 'conf'].includes(kind)) return;
-    const WA = state.view === 'sun' ? SUN_ARROW : WIND_ARROW, gap = state.arrowGap || (state.view === 'sun' ? 58 : 46);
+    const gap = state.arrowGap || 46;
     const out = [];
     for (let y = gap / 2; y < size.y; y += gap) {
       for (let x = gap / 2; x < size.x; x += gap) {
@@ -243,20 +243,18 @@ export class WeatherLayer {
         const [tws, twd] = speedDirFromUV(out[0], out[1]);
         const s = kind === 'gust' && out[2] === out[2] ? out[2] : tws;
         // v2.3: wind arrows 10 % smaller and a touch lighter (were almost black)
-        if (state.arrows === 'barbs') drawBarb(ctx, x, y, twd, s, WA.scale);
-        else drawArrow(ctx, x, y, (twd + 180) % 360, (10 + Math.min(22, s * 0.7)) * WA.scale, WA.fill, 'rgba(255,255,255,.95)', WA.scale);
+        if (state.arrows === 'barbs') drawBarb(ctx, x, y, twd, s, WIND_ARROW.scale);
+        else drawArrow(ctx, x, y, (twd + 180) % 360, (10 + Math.min(22, s * 0.7)) * WIND_ARROW.scale, WIND_ARROW.fill, 'rgba(255,255,255,.95)', WIND_ARROW.scale);
         if (state.showNumbers) {
-          const sun = state.view === 'sun', dy = sun ? 28 : 21;
-          ctx.font = (sun ? '800 15px' : '600 11px') + ' -apple-system,system-ui,sans-serif'; ctx.textAlign = 'center';
-          ctx.lineWidth = sun ? 4 : 3; ctx.strokeStyle = sun ? '#000' : 'rgba(0,0,0,.65)'; ctx.strokeText(Math.round(s), x, y + dy);
-          ctx.fillStyle = '#fff'; ctx.fillText(Math.round(s), x, y + dy);
+          ctx.font = '600 11px -apple-system,system-ui,sans-serif'; ctx.textAlign = 'center';
+          ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.65)'; ctx.strokeText(Math.round(s), x, y + 21);
+          ctx.fillStyle = '#fff'; ctx.fillText(Math.round(s), x, y + 21);
         }
       }
     }
   }
 }
 
-const SUN_ARROW = { scale: 1.3, fill: '#000' };   // strong sun: bigger, black
 export const WIND_ARROW = { scale: 0.9, fill: 'rgba(20,30,50,.88)' };   // was 1.0 / rgba(12,18,30,.9)
 function drawArrow(ctx, x, y, dirTo, len, fill, halo, k = 1) {
   const a = dirTo * Math.PI / 180;
@@ -390,7 +388,7 @@ export class ParticleLayer {
       const st = this.state;
       const { ctx } = this.p, size = this.map.getSize();
       // rain and thunderstorms are shown as colour only – moving wind particles over them would mix two things
-      if (this.pause || !st.particles || st.view === 'sun' || st.layer === 'rain' || st.layer === 'storm') { ctx.clearRect(0, 0, size.x, size.y); return; }
+      if (this.pause || !st.particles || st.layer === 'rain' || st.layer === 'storm') { ctx.clearRect(0, 0, size.x, size.y); return; }
       if (st.replaying && (this._skip = !this._skip)) return;   // replay: particles every second frame, the frame is shared with the boats
       const src = st.layer === 'current' ? st.marine : st.wind;
       if (!src) return;
@@ -524,43 +522,13 @@ export function onLand(map, state, x, y, ll, o) {
   return !!(state.landAt && ll && state.landAt(ll.lat, ll.lng));
 }
 
-// ---------- relief of the land and of the seabed: pictures in Web Mercator shipped with the app (tools/build_relief.py) ----------
-// state.relief = { idx, get(name) → image, or null and the drawing is repeated when it arrives }. Land: 'eu' far around, 'ad' the Adriatic,
-// then tiles r8 (110 m per pixel), r9 (55 m), r10 (27 m) – each level only where it brings more than the one below. Seabed: s8.
-function drawRelief(ctx, map, R, kind) {
-  const z = map.getZoom(), S = 256 * Math.pow(2, z), o = map.getPixelBounds().min, size = map.getSize(), q = window.devicePixelRatio || 1;
-  const r = v => Math.round(v * q) / q;   // whole device pixels: neighbouring pieces meet without a seam
-  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
-  const put = (name, b, ask) => {
-    const x = r(b[0] * S - o.x), y = r(b[1] * S - o.y), x1 = r(b[2] * S - o.x), y1 = r(b[3] * S - o.y);
-    if (x > size.x || y > size.y || x1 < 0 || y1 < 0) return;
-    const im = R.get(name, ask); if (im) ctx.drawImage(im, x, y, x1 - x, y1 - y);
-  };
-  const tiles = (pre, lev, list, ask) => { const n = Math.pow(2, lev); for (const [x, y] of list) put(`${pre}${lev}_${x}_${y}`, [x / n, y / n, (x + 1) / n, (y + 1) / n], ask); };
-  if (kind === 'sea') { tiles('s', 8, R.idx.sea, true); return; }
-  put('eu', R.idx.eu.box, true);
-  if (z >= 5.5) tiles('r', 6, R.idx.tiles[6] || [], true);
-  put('ad', R.idx.ad.box, true);
-  const want = z >= 10.1 ? 10 : z >= 9.1 ? 9 : z >= 7.75 ? 8 : 0;   // the finest level this zoom can show
-  for (const lev of [8, 9, 10]) if (lev <= want) tiles('r', lev, R.idx.tiles[lev], lev === want || lev === want - 1);
-}
-function reliefLand(ctx, map, state, tint) {
-  const size = map.getSize();
-  for (const pc of landPieces(map, state)) withPiece(ctx, map, size, pc, p => {
-    ctx.clip(p.fill, 'nonzero'); drawRelief(ctx, map, state.relief, 'land');
-    if (tint) { ctx.globalCompositeOperation = 'multiply'; ctx.fillStyle = tint; ctx.fillRect(0, 0, size.x, size.y); }
-  });
-}
-
 // ---------- chart layer: offline nautical chart (depth shading, isobaths) or plain land ----------
 const DEPTH_STYLE = [ // [maxDepth m, rgb] Navionics-like: shallow = blue, deep = white
   [2, [126, 190, 230]], [5, [150, 204, 238]], [10, [178, 219, 243]], [20, [204, 232, 248]], [50, [226, 242, 251]], [1e9, [246, 251, 255]],
 ];
 export const ISOBATHS = [2, 5, 10, 20, 50, 100, 200];
 // depth contours, optionally labelled; used under the weather (chart) or on top of everything (overlay)
-// free(x, y, w, h): is this screen box clear of the measurement labels? (state.obsBoxes, set by drawObs in the app)
-const freeOf = (map, state) => { const B = state.obsBoxes; if (!B || !B.list.length || B.z !== map.getZoom()) return () => true; const o = map.getPixelBounds().min; return (x, y, w, h) => !B.list.some(t => Math.abs(t.x - o.x - x) < t.w + w && Math.abs(t.y - o.y - y) < t.h + h); };
-export function drawIsobaths(ctx, map, b, onTop, free = () => true) {
+export function drawIsobaths(ctx, map, b, onTop) {
   const z = map.getZoom();
   if (z < 6.5) return;
   const bb = map.getBounds();
@@ -588,7 +556,7 @@ export function drawIsobaths(ctx, map, b, onTop, free = () => true) {
     for (let i = 0; i < arr.length; i += 4 * 9) {
       const p = map.latLngToContainerPoint([arr[i], arr[i + 1]]);
       if (labels.some(l => Math.abs(l.x - p.x) < gx && Math.abs(l.y - p.y) < gy)) continue;
-      if (free(p.x, p.y, 9, 6)) labels.push({ x: p.x, y: p.y, t: String(L), col });
+      labels.push({ x: p.x, y: p.y, t: String(L), col });
     }
   });
   ctx.font = '700 10.5px -apple-system,system-ui,sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -600,24 +568,6 @@ export function drawIsobaths(ctx, map, b, onTop, free = () => true) {
 }
 
 // on-top depth overlay (visible above wind colours, any basemap)
-// names of places (chart basemaps; with the detailed map tiles the tiles have their own)
-function drawPlaces(ctx, map, state) {
-  if (state.basemap !== 'nautical' && state.basemap !== 'offline') return;
-  const size = map.getSize(), light = state.basemap === 'nautical';
-  if (state.places && map.getZoom() >= 8 && !state.landDetail) {
-    ctx.font = '600 11px -apple-system,system-ui,sans-serif'; ctx.textAlign = 'center';
-    const free = freeOf(map, state);
-    for (const p of state.places) {
-      if (p.z > map.getZoom()) continue;
-      const pt = map.latLngToContainerPoint([p.lat, p.lon]);
-      if (pt.x < 0 || pt.y < 0 || pt.x > size.x || pt.y > size.y) continue;
-      const hw = ctx.measureText(p.name).width / 2, dy = [0, -16, 16, -32, 32, -46, 46].find(d => free(pt.x, pt.y + d - 4, hw, 6));   // the name steps aside from a measurement
-      if (dy === undefined) continue; pt.y += dy;
-      ctx.lineWidth = 3; ctx.strokeStyle = light ? 'rgba(255,255,255,.85)' : 'rgba(0,0,0,.6)'; ctx.strokeText(p.name, pt.x, pt.y);
-      ctx.fillStyle = light ? '#3b3020' : '#eef2f6'; ctx.fillText(p.name, pt.x, pt.y);
-    }
-  }
-}
 export class DepthLayer {
   constructor(map, state) {
     this.map = map; this.state = state;
@@ -658,8 +608,7 @@ export class DepthLayer {
     this.p.fit();
     const size = map.getSize();
     ctx.clearRect(0, 0, size.x, size.y);
-    if (state.ovDepth && state.bathy) drawIsobaths(ctx, map, state.bathy, true, freeOf(map, state));
-    if (state.relief) drawPlaces(ctx, map, state);
+    if (state.ovDepth && state.bathy) drawIsobaths(ctx, map, state.bathy, true);
   }
 }
 
@@ -667,9 +616,6 @@ export class ChartLayer {
   constructor(map, state) {
     this.map = map; this.state = state;
     this.p = makeCanvasPane(map, 'chart', 240);
-    // over the detailed online tiles (towns, roads): our relief multiplied into them
-    this.r = makeCanvasPane(map, 'relief', 220); this.r.pane.style.mixBlendMode = 'multiply'; this.r.pane.style.display = 'none'; this.r.pane.style.opacity = .88;
-    map.on('zoomstart', () => { this.r.pane.style.opacity = 0; }); map.on('zoomend', () => { this.r.pane.style.opacity = .88; });
     this.off = document.createElement('canvas');
     this.lut = new Uint8ClampedArray(256 * 4);
     for (let c = 0; c < 256; c++) {
@@ -680,14 +626,6 @@ export class ChartLayer {
     // when a precise vector coastline exists, raster 'land' cells are drawn as shallow water;
     // the vector polygons alone decide where land is (no 135 m staircase)
     this.lutVec = this.lut.slice(); this.lutVec.set([...DEPTH_STYLE[0][1], 255], 0);
-    // soft transitions between the depth colours (with the relief): the same colours, reached gradually; the isobaths keep the exact limits
-    const st = [[0, [118, 184, 227]], [2, [138, 197, 234]], [5, [164, 212, 241]], [10, [190, 224, 245]], [20, [212, 235, 249]], [50, [229, 243, 251]], [120, [240, 249, 254]], [1300, [250, 253, 255]]];
-    this.lutSoft = this.lutVec.slice();
-    for (let c = 1; c < 256; c++) {
-      const dep = Math.min(1299, DEPTH_LUT[c]); let k = 0; while (k < st.length - 2 && st[k + 1][0] < dep) k++;
-      const t = Math.max(0, Math.min(1, (dep - st[k][0]) / (st[k + 1][0] - st[k][0])));
-      this.lutSoft.set([0, 1, 2].map(i => st[k][1][i] + (st[k + 1][1][i] - st[k][1][i]) * t), c * 4);
-    }
     map.on('moveend zoomend resize viewreset', () => this.draw());
     map.on('zoomstart', () => { this.p.pane.style.opacity = 0; });
     map.on('zoomend', () => { this.p.pane.style.opacity = ''; });
@@ -726,15 +664,14 @@ export class ChartLayer {
     ctx.clearRect(0, 0, size.x, size.y);
     const mode = state.basemap;
     const nautical = mode === 'nautical', plain = mode === 'offline';
-    if (!nautical && !plain) { this.overTiles(false, size); this.drawCoastStroke(ctx, '#ffffff55', 0.8); buildLandMask(map, state); return; }
+    if (!nautical && !plain) { this.drawCoastStroke(ctx, '#ffffff55', 0.8); buildLandMask(map, state); return; }
     const landColor = nautical ? '#f2e6c2' : '#3a3e44';
-    this.overTiles(nautical && !!state.landDetail && !!state.coast && !!state.relief, size);
     const detail = !!state.landDetail && !!state.coast;   // zoomed in + online: land comes from the detailed map tiles below
     if (detail && plain) { ctx.fillStyle = '#12314f'; ctx.fillRect(0, 0, size.x, size.y); }   // dark sea, so the tiles show only on land
     if (nautical && state.bathy) {
       const b = state.bathy, step = 2, g = viewGeometry(map, step);
       sizeTo(this.off, g.W, g.H);
-      const octx = this.off.getContext('2d'), img = octx.createImageData(g.W, g.H), d = img.data, lut = state.relief ? this.lutSoft : state.coast ? this.lutVec : this.lut, soft = !!state.relief && map.getZoom() >= 10;
+      const octx = this.off.getContext('2d'), img = octx.createImageData(g.W, g.H), d = img.data, lut = state.coast ? this.lutVec : this.lut;
       for (let y = 0; y < g.H; y++) {
         const r = Math.floor((b.lat1 - g.lats[y]) / b.dlat);
         if (r < 0 || r >= b.NR) continue;
@@ -744,35 +681,33 @@ export class ChartLayer {
           const code = b.codes[r * b.NC + c], o = (y * g.W + x) * 4, i = code * 4;
           // the depth shading fades out over the last ~0.15° of the survey grid (the open sea outside is plain)
           const edge = Math.min(g.lats[y] - b.lat0, b.lat1 - g.lats[y], g.lons[x] - b.lon0, b.lon1 - g.lons[x]);
-          if (soft && r > 0 && c > 0 && r < b.NR - 1 && c < b.NC - 1) {   // zoomed in: colours between the survey cells, no squares
-            const fy = (b.lat1 - g.lats[y]) / b.dlat - 0.5, fx = (g.lons[x] - b.lon0) / b.dlon - 0.5, r0 = Math.floor(fy), c0 = Math.floor(fx), ty = fy - r0, tx = fx - c0;
-            const p = r0 * b.NC + c0, A = b.codes[p] * 4, B = b.codes[p + 1] * 4, C = b.codes[p + b.NC] * 4, D = b.codes[p + b.NC + 1] * 4;
-            const wA = (1 - tx) * (1 - ty), wB = tx * (1 - ty), wC = (1 - tx) * ty, wD = tx * ty;
-            for (let k = 0; k < 3; k++) d[o + k] = lut[A + k] * wA + lut[B + k] * wB + lut[C + k] * wC + lut[D + k] * wD;
-          } else { d[o] = lut[i]; d[o + 1] = lut[i + 1]; d[o + 2] = lut[i + 2]; }
-          d[o + 3] = edge >= 0.15 ? 255 : Math.max(0, edge / 0.15) * 255;
+          d[o] = lut[i]; d[o + 1] = lut[i + 1]; d[o + 2] = lut[i + 2]; d[o + 3] = edge >= 0.15 ? 255 : Math.max(0, edge / 0.15) * 255;
         }
       }
       octx.putImageData(img, 0, 0);
       ctx.imageSmoothingEnabled = true;
       ctx.drawImage(this.off, -step / 2, -step / 2, g.W * step, g.H * step);
-      if (state.relief) { ctx.save(); ctx.globalCompositeOperation = 'multiply'; ctx.globalAlpha = 0.8; drawRelief(ctx, map, state.relief, 'sea'); ctx.restore(); }
       // isobaths (only here when the on-top depth overlay is off)
-      if (!state.ovDepth) drawIsobaths(ctx, map, b, false, freeOf(map, state));
+      if (!state.ovDepth) drawIsobaths(ctx, map, b, false);
     }
     // crisp vector land on top
     if (hasLand(state)) {
       if (detail) { ctx.save(); ctx.globalCompositeOperation = 'destination-out'; fillLand(ctx, map, state, '#000'); ctx.restore(); }   // a window onto the detailed land
-      else { fillLand(ctx, map, state, landColor); if (state.relief) reliefLand(ctx, map, state, nautical ? null : '#5d6672'); }
+      else fillLand(ctx, map, state, landColor);
       strokeLand(ctx, map, state, nautical ? '#6b5b3a' : '#9aa3ad', nautical ? 1 : 0.9);
     }
-    if (state.view === 'night') { ctx.save(); ctx.globalCompositeOperation = 'multiply'; ctx.fillStyle = '#4b5361'; ctx.fillRect(0, 0, size.x, size.y); ctx.restore(); }
     buildLandMask(map, state);
-    if (!state.relief) drawPlaces(ctx, map, state);   // with the relief: on the depth layer, above the wind colours
-  }
-  overTiles(on, size) {
-    const { r } = this; r.pane.style.display = on ? '' : 'none'; if (!on) return;
-    r.fit(); r.ctx.clearRect(0, 0, size.x, size.y); reliefLand(r.ctx, this.map, this.state, null);
+    // place labels
+    if (state.places && map.getZoom() >= 8 && !detail) {
+      ctx.font = '600 11px -apple-system,system-ui,sans-serif'; ctx.textAlign = 'center';
+      for (const p of state.places) {
+        if (p.z > map.getZoom()) continue;
+        const pt = map.latLngToContainerPoint([p.lat, p.lon]);
+        if (pt.x < 0 || pt.y < 0 || pt.x > size.x || pt.y > size.y) continue;
+        ctx.lineWidth = 3; ctx.strokeStyle = nautical ? 'rgba(255,255,255,.85)' : 'rgba(0,0,0,.6)'; ctx.strokeText(p.name, pt.x, pt.y);
+        ctx.fillStyle = nautical ? '#3b3020' : '#eef2f6'; ctx.fillText(p.name, pt.x, pt.y);
+      }
+    }
   }
   drawCoastStroke(ctx, color, w) {
     if (!hasLand(this.state)) return;

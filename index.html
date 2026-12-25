@@ -47,6 +47,7 @@
   <button id="tglParticles" class="tgl on"><svg viewBox="0 0 24 24"><path d="M3 7c4-3 8 3 12 0s4-2 6-1M3 13c4-3 8 3 12 0s4-2 6-1M3 19c4-3 8 3 12 0"/></svg><span>Čestice</span></button>
   <button id="tglArrows" class="tgl on"><svg viewBox="0 0 24 24"><path d="M12 20V5M6 11l6-6 6 6"/></svg><span id="arrowsLbl">Strelice</span></button>
   <button id="tglNumbers" class="tgl"><svg viewBox="0 0 24 24"><path d="M5 18V6l-2 2M10 8a2.5 2.5 0 1 1 4 2L10 18h5M17 7h4l-2.5 4a2.5 2.5 0 1 1-2 4"/></svg><span>Brojke</span></button>
+ <button id="tglView" class="tgl" title="Zaslon: dan → jako sunce (krupno i kontrastno) → noć (crveno i prigušeno, čuva noćni vid)"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></svg><span id="viewLbl">Dan</span></button>
  <button id="tglColors" class="tgl" title="Boje vjetra/valova na karti uključi/isključi"><svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18c1.5 0 2-1 2-2s-1-1.5-1-2.5S14 15 15.5 15H18a3 3 0 0 0 3-3 9 9 0 0 0-9-9z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10" cy="7" r="1"/><circle cx="15" cy="7.5" r="1"/></svg><span>Boje</span></button>
   <hr>
   <button id="ovDepth" class="tgl ov" title="Dubine mora i izobate iznad svih slojeva"><svg viewBox="0 0 24 24"><path d="M3 6c3 2 6-2 9 0s6 2 9 0M3 12c3 2 6-2 9 0s6 2 9 0M12 15v6M9 18l3 3 3-3"/></svg><span>+ Dubine</span></button>
@@ -63,6 +64,7 @@
 
 <!-- legend -->
 <div id="legend" class="glass"></div>
+<div id="nightVeil" aria-hidden="true"></div>
 
 <!-- floating actions -->
 <div id="fabs">

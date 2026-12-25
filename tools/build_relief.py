@@ -120,9 +120,9 @@ def seabed(x, y):
     B = map_coordinates(bad.astype(np.float32), np.meshgrid(rr, cc, indexing='ij'), order=1, mode='nearest')
     # slopes of a flat shelf and of the South Adriatic pit in one picture: depth on a square-root-like scale
     H_ = -26 * np.log1p(np.maximum(-G, 0) / 26); res = GR / (256 * 1024)
-    L = .6 * light(gaussian_filter(H_, .8), res, 26) + .4 * light(gaussian_filter(H_, 4), res, 60)
-    g = np.clip(.95 + (L - 1) * .62, .5, 1.0); g = g + (0.95 - g) * np.clip(B * 1.5, 0, 1)
-    im = Image.fromarray(np.clip(g * 255, 0, 255).astype(np.uint8)).crop((pad, pad, pad + px, pad + px)); fn = f'data/relief/s8_{x}_{y}.webp'; im.convert('RGB').save(fn, quality=66, method=6); return x, y, os.path.getsize(fn)
+    L = .62 * light(gaussian_filter(H_, .6), res, 40) + .38 * light(gaussian_filter(H_, 4), res, 80)
+    g = np.clip(.965 + (L - 1) * .85, .42, 1.0); g = g + (0.965 - g) * np.clip(B * 1.5, 0, 1)
+    im = Image.fromarray(np.clip(g * 255, 0, 255).astype(np.uint8)).crop((pad, pad, pad + px, pad + px)); fn = f'data/relief/s8_{x}_{y}.webp'; im.convert('RGB').save(fn, quality=78, method=6); return x, y, os.path.getsize(fn)
 R_ = [r for r in (seabed(x, y) for x in range(int(mx(W) * 256), int(mx(E_) * 256) + 1) for y in range(int(my(N) * 256), int(my(S) * 256) + 1)) if r]
 info['sea'] = [[r[0], r[1]] for r in R_]; info['seaBox'] = [W, S, E_, N]; print('dno', len(R_), 'pločica', sum(r[2] for r in R_) // 1024, 'kB')
 json.dump(info, open('data/relief/index.json', 'w'), separators=(',', ':')); print({k_: (v if k_ in ('ad', 'eu') else '…') for k_, v in info.items()})

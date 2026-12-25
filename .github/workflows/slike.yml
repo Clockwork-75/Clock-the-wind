@@ -1,0 +1,18 @@
+# Clock the Wind – pictures of the map from a machine that reaches the online tiles; runs only when the script changes
+name: Slike
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['tools/diag/slike.cjs']
+permissions:
+  contents: read
+jobs:
+  slike:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm i --no-save playwright@1.49 >/dev/null 2>&1 && npx playwright install --with-deps chromium >/dev/null 2>&1
+      - run: python3 -m http.server 8097 >/dev/null 2>&1 & sleep 2; node tools/diag/slike.cjs
+      - uses: actions/upload-artifact@v4
+        with: { name: slike, path: slike, retention-days: 3 }

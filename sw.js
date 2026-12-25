@@ -1,5 +1,5 @@
 // Clock the Wind service worker: app shell offline + cache-as-you-go map tiles.
-const SHELL = 'ctw-shell-v97';
+const SHELL = 'ctw-shell-v98';
 const TILES = 'ctw-tiles-v2';   // v2: old cache may hold CARTO "API key required" tiles
 const ASSETS = [
   './', 'index.html', 'css/app.css', 'manifest.webmanifest',
@@ -9,6 +9,17 @@ const ASSETS = [
   'data/landmask.bin', 'data/coast.json', 'data/world.json', 'data/depth.bin.gz', 'data/polar_melges40.csv',
   'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-512.png',
 ];
+// relief pictures: kept apart from the shell, so a new version does not download them again; the app works without them
+const RELIEF = 'ctw-relief-v1', RELIEF_IDX = 'data/relief/index.json';
+const fetchRelief = async () => {
+  const c = await caches.open(RELIEF); if (!(await c.match(RELIEF_IDX))) await c.add(RELIEF_IDX);
+  const x = await (await c.match(RELIEF_IDX)).json();
+  const lev = (p, l) => l.map(t => `${p}_${t[0]}_${t[1]}`), left = [];
+  for (const n of ['eu', 'ad', ...lev('s8', x.sea), ...lev('r8', x.tiles[8]), ...lev('r9', x.tiles[9]), ...lev('r10', x.tiles[10]), ...lev('r6', x.tiles[6])]) if (!(await c.match(`data/relief/${n}.webp`))) left.push(`data/relief/${n}.webp`);
+  const next = async () => { while (left.length) { const u = left.shift(); try { await c.add(u); } catch { return; } } };   // no signal: the rest another time
+  await Promise.all([next(), next(), next(), next()]);
+};
+self.addEventListener('message', e => { if (e.data === 'relief') e.waitUntil(fetchRelief().catch(() => {})); });
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(SHELL).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting()));
 });
@@ -29,6 +40,10 @@ self.addEventListener('fetch', e => {
       const net = fetch(e.request).then(r => { if (r.ok) c.put(url, r.clone()); return r; }).catch(() => hit);
       return hit || net;
     }));
+    return;
+  }
+  if (url.includes('/data/relief/')) {
+    e.respondWith(caches.open(RELIEF).then(async c => (await c.match(e.request)) || fetch(e.request).then(r => { if (r.ok) c.put(e.request, r.clone()); return r; })));
     return;
   }
   // app shell: network first (fresh updates when online), fallback to cache

@@ -10,13 +10,14 @@
 (function () {
   var rsh = document.documentElement.dataset.app === 'rsh', P = rsh ? 'rsh' : 'ctw', K = P + '.boot', b = {}, now = Date.now();
   try { b = JSON.parse(localStorage.getItem(K)) || {}; } catch (e) { }
-  var log = b.log || (b.log = []), cut = function (x) { return x && !x.end; }, save = function () { try { localStorage.setItem(K, JSON.stringify(b)); } catch (e) { } };
+  var log = b.log || (b.log = []), last = log[log.length - 1], save = function () { try { localStorage.setItem(K, JSON.stringify(b)); } catch (e) { } };
   // two openings in a row that broke off (not closed by you) → for one day a lighter picture: no relief, no automatic download
-  if (cut(log[log.length - 1]) && cut(log[log.length - 2])) b.lite = now;
+  if (last && !last.end) { last.end = 'prekinuto'; b.cut = (b.cut || 0) + 1; }
+  if (b.cut >= 2) { b.lite = now; b.cut = 0; }
   window.ctwLite = !!b.lite && now - b.lite < 86400000;
   var me = { t: now, at: 'stranica' }; log.push(me); while (log.length > 10) log.shift(); save();
   window.ctwBoot = function (at) { if (at) { me.at = at; me.s = Math.round((Date.now() - now) / 100) / 10; save(); } return b; };
-  var end = function (e) { if (!me.end) { me.end = e; save(); } };
+  var end = function (e) { if (!me.end) { me.end = e; b.cut = 0; save(); } };
   setTimeout(function () { if (window.ctw) end('u redu'); }, 25000);
   addEventListener('pagehide', function () { end('zatvoreno'); }); document.addEventListener('visibilitychange', function () { if (document.hidden) end('zatvoreno'); });
   setTimeout(function () {

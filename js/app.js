@@ -2649,7 +2649,7 @@ function viewCheck() {
   const t0 = st.time; setTime(t0 + 2 * H); const h1 = hash(); setTime(t0);
   L.push(`Slika vjetra: platno ${cv ? cv.width + '×' + cv.height : 'nema'}, obojenih uzoraka ${h0[1]} · nacrtano za +2 h ${h0[0] === h1[0] ? 'ISTO' : 'drugačije'}`);
   L.push(`Replay: ${rp.on ? 'radi' : 'stoji'} · iscrtavanja ${rp.full} · obnova platna ${rp.heal} · svakih ${Math.round(rp.every)} ms · brzina ${replaySpeed()} s/s`);
-  const ob = window.ctwBoot && ctwBoot(); if (ob) { L.push('Otvaranja: ' + ob.log.slice().reverse().map(x => `${fmtTime(x.t, false)} ${x.end || 'prekinuto'} (${x.at}${x.s ? ' ' + x.s + ' s' : ''})`).join(' · ')); if (ob.lite) { delete ob.lite; ctwBoot('prikaz'); if (window.ctwLite) L.push('Puni prikaz je opet uključen – zatvori aplikaciju i otvori je ponovno.'); } }
+  const ob = window.ctwBoot && ctwBoot(); if (ob) { L.push('Otvaranja: ' + ob.log.slice().reverse().map(x => `${fmtTime(x.t, false)} ${x.end || 'upravo otvoreno'} (${x.at}${x.s ? ' ' + x.s + ' s' : ''})`).join(' · ')); if (ob.lite) { delete ob.lite; ctwBoot('prikaz'); if (window.ctwLite) L.push('Puni prikaz je opet uključen – zatvori aplikaciju i otvori je ponovno.'); } }
   if (state.relief) L.push(`Slike reljefa u memoriji: ${state.relief.stat().n} (${state.relief.stat().mb} MB)`);
   L.push(errLog.length ? 'Greške: ' + errLog.join(' | ') : 'Greške: nema');
   return L;

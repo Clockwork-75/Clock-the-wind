@@ -17,7 +17,9 @@ DIRECT.forEach(registerModel);
 let nativeChecked = null;
 export function nativeAvailable() {
   if (nativeChecked) return nativeChecked;
-  nativeChecked = fetch('/proxy/ping').then(r => r.ok ? r.text() : '').then(t => t === 'ok').catch(() => false);
+  // only the Mac app has this helper, and it answers at once: the web page does not ask, and nobody waits (a silent network stopped the opening here)
+  if (/github\.io$/.test(location.hostname)) return nativeChecked = Promise.resolve(false);
+  nativeChecked = Promise.race([fetch('/proxy/ping'), new Promise((_, no) => setTimeout(() => no(new Error('nema')), 2500))]).then(r => r.ok ? r.text() : '').then(t => t === 'ok').catch(() => false);
   return nativeChecked;
 }
 const P = (url, extra = '') => `/proxy?u=${encodeURIComponent(url)}${extra}`;

@@ -1,5 +1,5 @@
 // how much memory does the page take on an iPad (WebKit), version by version: first opening, reopening with a stored forecast, a second package while the first is on the map
-const VERS = { '7.4.4': '7476f18', 'sada': 'f144384', 'popravak': '.' };
+const VERS = { 'sada': 'f144384', 'popravak': '.' };
 const pw = require('playwright'), http = require('http'), fs = require('fs'), path = require('path'), { execSync } = require('child_process');
 setTimeout(() => { console.log('STR VRIJEME ISTEKLO'); process.exit(1); }, 230000);
 const T = { html: 'text/html', js: 'text/javascript', css: 'text/css', json: 'application/json', webmanifest: 'application/manifest+json', svg: 'image/svg+xml', png: 'image/png', webp: 'image/webp' };

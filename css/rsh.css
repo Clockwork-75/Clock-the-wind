@@ -18,7 +18,8 @@ body { --rsh: #ffd400; }
 .rchips button { border: 1px solid rgba(255,255,255,.16); background: rgba(255,255,255,.07); color: inherit; border-radius: 999px; padding: 7px 11px; font: 600 12.5px system-ui; }
 #accWarn { position: fixed; z-index: 950; left: calc(10px + var(--sal)); bottom: calc(var(--tlh, 90px) + 74px); max-width: 340px; padding: 9px 10px; font: 13px/1.4 -apple-system, system-ui; border: 1px solid rgba(255,212,0,.45); }
 #accWarn.hidden { display: none; } #accWarn.jako { border-color: rgba(255,90,70,.75); }
-#accWarn .t { display: flex; gap: 7px; } #accWarn .t > div { flex: 1; min-width: 0; } #accWarn small { display: block; opacity: .85; font-size: 12px; }
+#accWarn .t { display: flex; gap: 7px; } #accWarn .t + .t { margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,.14); } #accWarn .t > div { flex: 1; min-width: 0; } #accWarn small { display: block; opacity: .85; font-size: 12px; }
 #accWarn .x { align-self: flex-start; background: none; border: 0; color: inherit; font-size: 22px; line-height: 1; width: 34px; height: 34px; margin: -6px -6px 0 0; }
 #accWarn .b { display: flex; gap: 6px; margin-top: 7px; } #accWarn .b button { flex: 1; min-height: 34px; border: 1px solid rgba(255,255,255,.18); background: rgba(255,255,255,.08); color: inherit; border-radius: 9px; font: 600 12.5px system-ui; }
 @media (max-width: 700px) { #accWarn { bottom: auto; top: calc(116px + var(--sat)); right: calc(66px + var(--sar)); max-width: none; } }
+#tab-acc .note > small { display: block; }

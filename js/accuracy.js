@@ -43,7 +43,7 @@ export function stationObs(places, series, t, fleet) {
 }
 const covers = (f, t) => f && f.vars && f.vars.u && t >= f.times[0] - 60000 && t <= (f.validUntil || f.times[f.times.length - 1]);
 // → { id: { s: [Σw, Σw·vector error, Σw·(model − measured), Σw·sin Δ, Σw·cos Δ, n], b: [n, Σ misfit, median speed ratio] } }
-export function scoreHour(fields, stations, boats, marine, t) {
+export function scoreHour(fields, stations, boats, marine, t, min = [4, 6]) {
   const out = {}, q = [], B = boats.filter(usable).map(b => overWater(b, marine, t));
   for (const id in fields) {
     const f = fields[id]; if (!covers(f, t)) continue; const c = [0, 0, 0, 0, 0, 0], r = {};
@@ -52,9 +52,9 @@ export function scoreHour(fields, stations, boats, marine, t) {
       const [s, d] = speedDirFromUV(q[0], q[1]), dd = angDiff(d, o.twd) * D;
       c[0] += o.w; c[1] += o.w * Math.hypot(q[0] + o.tws * Math.sin(o.twd * D), q[1] + o.tws * Math.cos(o.twd * D)); c[2] += o.w * (s - o.tws); if (o.tws >= 5 && s >= 4) { c[3] += o.w * Math.sin(dd); c[4] += o.w * Math.cos(dd); } c[5]++;
     }
-    if (c[5] >= 4) r.s = c.map(x => +x.toFixed(3));
+    if (c[5] >= min[0]) r.s = c.map(x => +x.toFixed(3));
     let n = 0, m = 0; const k = []; for (const b of B) { sample(f, ['u', 'v'], b.lat, b.lon, t, q); if (q[0] !== q[0]) continue; const [s, d] = speedDirFromUV(q[0], q[1]); if (s < 3) continue; const [x, y] = misfit(b, s, d); n++; m += x; if (y != null) k.push(y); }
-    if (n >= 6) r.b = [n, +m.toFixed(3), k.length >= 4 ? +med(k).toFixed(3) : null];
+    if (n >= min[1]) r.b = [n, +m.toFixed(3), k.length >= 4 ? +med(k).toFixed(3) : null];
     if (r.s || r.b) out[id] = r;
   }
   return out;
@@ -94,4 +94,41 @@ export function advice(R, cur, near) {
   if (c && c.worse && c.gap >= 0.6) return { key: `switch:${cur}:${b.id}`, level: off ? 'jako' : 'umjereno', kind: 'switch', best: b, cur: c, off };
   if (off) return { key: `off:${cur}:${off.name}`, level: 'jako', kind: 'off', best: c && c.worse ? b : null, cur: c, off };
   return null;
+}
+
+// ---------- what is happening where ----------
+export const REGIONS = [['Sydney – Jervis Bay', -33, -35.2], ['Jervis Bay – Green Cape', -35.2, -37.3], ['Ulaz u Bassov prolaz', -37.3, -38.6], ['Bassov prolaz', -38.6, -40.9], ['Istok Tasmanije', -40.9, -42.8], ['Tasman – Hobart', -42.8, -44]];
+export const inReg = (r, lat) => lat <= r[1] && lat > r[2];
+const nearest = (s, t, tol) => { let b = null; for (const k in s) { const d = Math.abs(k * 1000 - t); if (d <= tol && s[k].wspd != null && (!b || d < b.d)) b = { d, t: k * 1000, v: s[k] }; } return b; };
+// mean wind of the stations of one stretch at one time (islands count more) → { tws, twd, n }
+export function regionWind(places, series, r, t) {
+  let u = 0, v = 0, w = 0, q = 0, n = 0;
+  for (const p of places) { if (p.zone === 'planina' || !inReg(r, p.lat) || !series[p.id]) continue; const b = nearest(series[p.id], t, 21 * 60000); if (!b || b.v.wdir == null && b.v.wspd >= 1) continue; const k = p.zone === 'otoci' ? 1 : 0.5, a = (b.v.wdir || 0) * D; u += k * b.v.wspd * Math.sin(a); v += k * b.v.wspd * Math.cos(a); q += k * b.v.wspd; w += k; n++; }
+  return n ? { tws: q / w, twd: (Math.atan2(u, v) / D + 360) % 360, n } : null;
+}
+// a real change of the wind in the last two hours: turned by 45° or more, or 10 kn stronger / weaker – and it must last (the
+// last two readings agree), at one island or at two places of the same stretch
+// big enough for a notice on the map: a front (60° in a real breeze), 12 kn more and at least 20 kn, or a park-up
+const big = c => c.kind === 'smjer' ? Math.abs(angDiff(c.to.twd, c.from.twd)) >= 60 && Math.min(c.to.tws, c.from.tws) >= 10 : c.kind === 'jače' ? c.to.tws >= 20 && c.to.tws - c.from.tws >= 12 : c.from.tws >= 15 && c.to.tws <= 7;
+export function windChanges(places, series, now) {
+  const o = [];
+  for (const r of REGIONS) {
+    const L = [];
+    for (const p of places) {
+      if (p.zone === 'planina' || !inReg(r, p.lat) || !series[p.id]) continue; const s = series[p.id], T = Object.keys(s).map(k => k * 1000).filter(t => t <= now + 60000 && t > now - 75 * 60000 && s[t / 1000].wspd != null).sort((a, b) => b - a); if (T.length < 2) continue;
+      const a = s[T[0] / 1000], a2 = s[T[1] / 1000], b = nearest(s, T[0] - 2 * H, 25 * 60000) || nearest(s, T[0] - H, 21 * 60000); if (!b) continue; const v = b.v, turn = x => v.wdir == null || x.wdir == null ? 0 : angDiff(x.wdir, v.wdir);
+      const t1 = turn(a), t2 = turn(a2), min = Math.min(a.wspd, v.wspd), dv = a.wspd - v.wspd, dv2 = a2.wspd - v.wspd;
+      const kind = Math.abs(t1) >= 45 && Math.abs(t2) >= 30 && t1 * t2 > 0 && min >= 7 ? 'smjer' : dv >= 10 && dv2 >= 7 ? 'jače' : dv <= -10 && dv2 <= -7 ? 'slabije' : null;
+      if (kind) L.push({ kind, name: p.name, isl: p.zone === 'otoci', lat: p.lat, lon: p.lon, from: { tws: v.wspd, twd: v.wdir, t: b.t }, to: { tws: a.wspd, twd: a.wdir, t: T[0] }, size: kind === 'smjer' ? Math.abs(t1) / 45 : Math.abs(dv) / 10 });
+    }
+    for (const k of ['smjer', 'jače', 'slabije']) { const q = L.filter(x => x.kind === k); if (q.length >= 2 || q.some(x => x.isl)) { q.sort((a, b) => b.isl - a.isl || b.size - a.size); o.push({ ...q[0], region: r[0], n: q.length, big: q.some(big) }); break; } }
+  }
+  return o;
+}
+// the best forecast changes only when the old one is clearly behind, or two equal models would take turns every hour: 0.6 kn over
+// the last eight hours, or 1 kn in each of the last three (tested on 336 invented hours: 4 h to notice, 5 needless changes)
+export function holder(prev, hours, now) {
+  const R = rank(hours, now, 8, 2), K = rank(hours, now, 3, 3); if (R.n < 3 || !R.list.length) return { id: prev || null, R };
+  const f = (Q, p, gap, lost) => { const b = Q.list[0], o = Q.list.find(r => r.id === p); return !o ? b.id : o !== b && o.gap >= gap && o.lost >= lost ? b.id : p; };
+  let id = prev ? f(R, prev, 0.6, 0.6) : R.list[0].id; if (id === prev && K.n >= 3) id = f(K, prev, 1, 0.99); return { id, R };
 }

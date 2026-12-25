@@ -1,0 +1,37 @@
+# Clock the RSH – keeps the race data fresh. GitHub starts scheduled workflows hours late at times, and the race needs new
+# measurements every half hour. One job starts the others on time and then hands over to its successor. It stops by itself
+# after the race (1 January 2027); the schedule below only revives it if it ever dies.
+name: RSH ritam
+on:
+  schedule:
+    - cron: '11,41 * 25-31 12 *'
+  workflow_dispatch:
+permissions:
+  actions: write
+concurrency:
+  group: rsh-ritam
+  cancel-in-progress: false
+jobs:
+  ritam:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      GH_TOKEN: ${{ github.token }}
+      R: ${{ github.repository }}
+    steps:
+      - name: Pokreći na vrijeme
+        run: |
+          START=1798250400; KRAJ=1798761600; DO=$(( $(date +%s) + 330*60 ))
+          # start a workflow unless a run of it began less than $2 minutes ago
+          kreni() {
+            z=$(gh api "repos/$R/actions/workflows/$1/runs?per_page=1&branch=main" --jq '.workflow_runs[0].created_at // "2020-01-01T00:00:00Z"' 2>/dev/null) || z=2020-01-01T00:00:00Z
+            if [ $(( $(date +%s) - $(date -d "$z" +%s) )) -ge $(( $2 * 60 )) ]; then gh api -X POST "repos/$R/actions/workflows/$1/dispatches" -f ref=main && echo "$(date -u +%H:%M) $1" || echo "$(date -u +%H:%M) $1 nije krenuo"; fi
+          }
+          while n=$(date +%s); [ $n -lt $DO ] && [ $n -lt $KRAJ ]; do
+            kreni rsh-mjerenja.yml 28
+            kreni rsh-paket.yml 175
+            if [ $n -gt $((START + 1800)) ]; then kreni rsh-flota.yml 58; fi
+            sleep 120
+          done
+          if [ $(date +%s) -lt $KRAJ ]; then gh api -X POST "repos/$R/actions/workflows/rsh-ritam.yml/dispatches" -f ref=main; fi

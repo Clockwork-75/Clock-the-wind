@@ -13,6 +13,23 @@ URL = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'
 mx = lambda lon: (lon + 180) / 360
 my = lambda lat: (1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2
 unlat = lambda y: math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * y))))
+# true colour of the land: Sentinel-2 cloudless 2016 by EOX (CC BY 4.0, contains modified Copernicus Sentinel data), same tile grid
+S2 = 'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg'
+@functools.lru_cache(maxsize=3000)
+def photo(a):
+    z, x, y = a
+    for k in range(6):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(S2.format(z=z, x=x, y=y), headers={'User-Agent': 'Mozilla/5.0 (chart relief builder)'}), timeout=30) as r: return a, np.asarray(Image.open(io.BytesIO(r.read())).convert('RGB'), dtype=np.float32)
+        except Exception as e: time.sleep(1 + 2 * k); err = e
+    raise RuntimeError(f'S2 {a}: {err}')
+def colour(C, E):
+    """the photograph as a light chart colour: brighter, greens and karst kept apart, high summits pale"""
+    c = np.clip(C / 255, .02, 1); l = c @ np.array([.3, .59, .11], np.float32)
+    L = np.interp(l, [.02, .10, .18, .28, .42, .6, 1], [.44, .57, .68, .78, .87, .94, 1]); hue = c / l[..., None]
+    rgb = L[..., None] * (1 + (hue - 1) * .85)
+    hyp = np.stack([np.interp(E, [q[0] for q in STOPS], [q[1][k] for q in STOPS]) for k in range(3)], -1) / 255
+    return np.clip(rgb * .86 + hyp * .14, 0, 1) * 255
 @functools.lru_cache(maxsize=3000)
 def tile(a):
     z, x, y = a
@@ -23,11 +40,11 @@ def tile(a):
         except Exception as e:
             time.sleep(1 + k); err = e
     raise RuntimeError(f'{a}: {err}')
-def mosaic(z, w, s, e, n):
+def mosaic(z, w, s, e, n, get=None):
     N = 2 ** z; x0, x1, y0, y1 = int(mx(w) * N), int(mx(e) * N), int(my(n) * N), int(my(s) * N)
-    M = np.zeros(((y1 - y0 + 1) * 256, (x1 - x0 + 1) * 256), np.float32)
-    with F.ThreadPoolExecutor(16) as ex:
-        for (_, x, y), t in ex.map(tile, [(z, x, y) for x in range(x0, x1 + 1) for y in range(y0, y1 + 1)]): M[(y - y0) * 256:(y - y0 + 1) * 256, (x - x0) * 256:(x - x0 + 1) * 256] = t
+    M = np.zeros(((y1 - y0 + 1) * 256, (x1 - x0 + 1) * 256) + ((3,) if get else ()), np.float32)
+    with F.ThreadPoolExecutor(8 if get else 16) as ex:
+        for (_, x, y), t in ex.map(get or tile, [(z, x, y) for x in range(x0, x1 + 1) for y in range(y0, y1 + 1)]): M[(y - y0) * 256:(y - y0 + 1) * 256, (x - x0) * 256:(x - x0 + 1) * 256] = t
     P = N * 256; a, b, c, d = round(mx(w) * P), round(mx(e) * P), round(my(n) * P), round(my(s) * P)
     return M[c - y0 * 256:d - y0 * 256, a - x0 * 256:b - x0 * 256], [a / P, c / P, b / P, d / P]
 def light(E, res, ex):
@@ -38,18 +55,19 @@ def light(E, res, ex):
         out = out + w * np.clip((-gx * lx - gy * ly + lz) / n, 0, None)
     return out / math.sin(math.radians(45))
 STOPS = [(0, (243, 232, 200)), (60, (236, 226, 193)), (250, (223, 211, 172)), (600, (207, 190, 148)), (1000, (193, 172, 131)), (1500, (182, 161, 130)), (2000, (206, 194, 174)), (2700, (240, 238, 234)), (4500, (252, 252, 252))]
-def paint(E, res, ex):
+def paint(E, res, ex, C=None):
     E = np.maximum(E, 0); L = light(np.where(E < 1, 0, E ** .88 * 2.2), res, ex)
     rgb = np.stack([np.interp(E, [s[0] for s in STOPS], [s[1][k] for s in STOPS]) for k in range(3)], -1)
+    if C is not None: rgb = colour(C, E)
     f = np.clip(1 + (L - 1) * .95, .42, 1.22)[..., None]
     shadow = np.array([.93, .97, 1.08])     # shadows a little bluish: the slopes read as slopes, not as dirt
     rgb = rgb * f * np.where(f < 1, 1 + (shadow - 1) * (1 - f) * 1.6, 1)
     return Image.fromarray(np.clip(rgb, 0, 255).astype(np.uint8))
 info = {}
-import os, shutil
+import os
 
 
-shutil.rmtree('data/relief', ignore_errors=True); os.makedirs('data/relief')
+os.makedirs('data/relief', exist_ok=True); OLD = json.load(open('data/relief/index.json')) if os.path.exists('data/relief/index.json') else {}   # files are overwritten; the seabed is rebuilt only when it is missing
 def save(im, name, box, q, fade=0):
     if fade:     # soft edges: the pictures melt into each other and into the plain land around
         a = np.minimum(np.minimum(np.arange(im.height), np.arange(im.height)[::-1])[:, None], np.minimum(np.arange(im.width), np.arange(im.width)[::-1])[None])
@@ -59,8 +77,9 @@ def save(im, name, box, q, fade=0):
 GR = 40075016.7 * math.cos(math.radians(44))
 E9, box = mosaic(9, 11.2, 40.9, 20.4, 46.8)
 k = .78; E = nzoom(gaussian_filter(E9, .5), k, order=1)
-save(paint(E, GR / (512 * 256) / k, 1.5), 'ad', box, 76, 70)
-E, bx = mosaic(6, -8, 32, 32, 50); save(paint(E, GR / (64 * 256), 3.6), 'eu', bx, 72, 90)
+C9, _ = mosaic(9, 11.2, 40.9, 20.4, 46.8, photo); C = np.stack([nzoom(gaussian_filter(C9[..., i], .5), k, order=1) for i in range(3)], -1); print('S2', C9.shape, C9.mean((0, 1)), flush=True); del C9
+save(paint(E, GR / (512 * 256) / k, 2.1, C), 'ad', box, 82, 70)
+E, bx = mosaic(6, -8, 32, 32, 50); save(paint(E, GR / (64 * 256), 4.4, mosaic(6, -8, 32, 32, 50, photo)[0]), 'eu', bx, 78, 90)
 # how far from the sea a place is (from the coarse elevations): the finest tiles only along the coast
 P9 = 512 * 256; ox, oy = round(box[0] * P9), round(box[1] * P9); sea = E9[::8, ::8] <= 0
 from scipy.ndimage import label, distance_transform_edt
@@ -76,15 +95,20 @@ def one(a):
         for i in range(-1, 5): M[(j + 1) * 256:(j + 2) * 256, (i + 1) * 256:(i + 2) * 256] = tile((z + 2, x * 4 + i, y * 4 + j))[1]
     M = M[240:1296, 240:1296]
     if (M[16:-16, 16:-16] > 2).mean() < .0003: return None
-    im = paint(gaussian_filter(M, .5), GR / (n * 256), ex_).crop((16, 16, 1040, 1040)); fn = f'data/relief/r{z}_{x}_{y}.webp'; im.save(fn, quality=q, method=5); return x, y, os.path.getsize(fn)
+    C = np.zeros((1536, 1536, 3), np.float32)
+    for j in range(-1, 5):
+        for i in range(-1, 5): C[(j + 1) * 256:(j + 2) * 256, (i + 1) * 256:(i + 2) * 256] = photo((z + 2, x * 4 + i, y * 4 + j))[1]
+    im = paint(gaussian_filter(M, .5), GR / (n * 256), ex_, C[240:1296, 240:1296]).crop((16, 16, 1040, 1040)); fn = f'data/relief/r{z}_{x}_{y}.webp'; im.save(fn, quality=q, method=5); return x, y, os.path.getsize(fn)
 def level(z, w, s, e, n, dist, ex_, q):
     N = 2 ** z; L = [(z, x, y, ex_, q) for x in range(int(mx(w) * N), int(mx(e) * N) + 1) for y in range(int(my(n) * N), int(my(s) * N) + 1) if near(z, x, y)[0] <= dist]
-    with F.ThreadPoolExecutor(24) as ex: R = [r for r in ex.map(one, L) if r]
+    with F.ThreadPoolExecutor(8) as ex: R = [r for r in ex.map(one, L) if r]
     info.setdefault('tiles', {})[str(z)] = [[r[0], r[1]] for r in R]; print('razina', z, len(L), '→', len(R), 'pločica', sum(r[2] for r in R) // 1024, 'kB', flush=True)
-level(6, 5.5, 34.5, 27.5, 48.0, 1e8, 2.4, 70)
-level(8, 12.0, 41.3, 19.6, 45.95, 150, 1.3, 80)
-level(9, 12.6, 41.6, 19.6, 45.95, 70, 1.12, 80)
-level(10, 13.2, 41.75, 19.4, 45.9, 28, .95, 78)
+level(6, 5.5, 34.5, 27.5, 48.0, 1e8, 3.0, 78)
+level(8, 12.0, 41.3, 19.6, 45.95, 150, 1.7, 82)
+level(9, 12.6, 41.6, 19.6, 45.95, 70, 1.4, 82)
+level(10, 13.2, 41.75, 19.4, 45.9, 28, 1.1, 82)
+if OLD.get('sea'):
+    info['sea'], info['seaBox'] = OLD['sea'], OLD['seaBox']; json.dump(info, open('data/relief/index.json', 'w'), separators=(',', ':')); raise SystemExit
 # ---- seabed: the original survey grid, light from the north-west; two scales, so both the shelf edges and the small rocks and canals show
 W, S, E_, N = 12.0, 41.6, 19.9, 46.0; R = 960      # 1/16 minute
 def wcs(t):

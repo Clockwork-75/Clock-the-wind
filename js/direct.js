@@ -357,7 +357,7 @@ export function importPackage(buf) {
 export const CLOUD_MODELS = [
   { id: 'dir_aladin', name: 'ALADIN-HR', res: '2 km · DHMZ', color: '#ff3d00', note: 'DHMZ ALADIN-HR20 – optimiziran za vjetar, cijeli Jadran, 72 h, svaki sat (runovi 00 i 12 UTC)' },
   { id: 'dir_claef', name: 'C-LAEF', res: '1 km · GeoSphere', color: '#c6ff00', note: 'GeoSphere Austria C-LAEF 1 km (CC BY 4.0) – Jadran sjeverno od 43° N (Kvarner – Vis, Jabuka), ~60 h, svaki sat' },
-  { id: 'italia_meteo_arpae_icon_2i', name: 'ICON-2I', res: '2.2 km · ItaliaMeteo', note: 'južni i srednji Jadran, 72 h, svaki sat' },
+  { id: 'italia_meteo_arpae_icon_2i', name: 'ICON-2I', res: '2.2 km · ItaliaMeteo', note: 'ICON-2I 2,2 km, © Agenzia ItaliaMeteo / Arpae Emilia-Romagna (MeteoHub, CC BY 4.0) – cijeli Jadran, 72 h, svaki sat (runovi 00 i 12 UTC)' },
   { id: 'dir_icon_eu', name: 'ICON-EU', res: '7 km · DWD', note: 'cijeli Jadran, do 120 h' },
   { id: 'dir_arpege', name: 'ARPEGE', res: '0.1° · Météo-France', color: '#e040fb', note: 'cijeli Jadran, do ~4 dana, svaki sat' },
   { id: 'dir_ecmwf', name: 'ECMWF', res: '0.25° · ECMWF', note: 'cijeli Mediteran, do 15 dana' },

@@ -1,7 +1,7 @@
 // Clock the Wind – cloud forecast package builder.
 // Runs on GitHub Actions (or any machine with Node 20+ and bzip2): downloads open-data GRIBs straight from
-// DWD (ICON-D2, ICON-EU), DHMZ (ALADIN-HR), GeoSphere Austria (C-LAEF 1 km), Météo-France (ARPEGE), ECMWF (IFS 0.25°) and NOAA (GFS), plus waves/currents and – if possible – ICON-2I
-// from Open-Meteo, crops everything to the Adriatic and writes one compact package (data/latest.ctw).
+// DWD (ICON-D2, ICON-EU), DHMZ (ALADIN-HR), GeoSphere Austria (C-LAEF 1 km), Météo-France (ARPEGE), ECMWF (IFS 0.25°), NOAA (GFS) and ItaliaMeteo (ICON-2I 2.2 km), plus waves/currents
+// (and, if MeteoHub fails, ICON-2I) from Open-Meteo, crops everything to the Adriatic and writes one compact package (data/latest.ctw).
 // No API limits apply to the open-data sources.  Usage: node tools/cloud/build_package.mjs data/latest.ctw
 import { writeFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -44,7 +44,7 @@ const toAB = b => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
 // name: what the file holds when its own code says nothing we know (DWD 'lpi'), or to tell ECMWF's CAPE apart
 function addMsgs(buf, msgs, box = BBOX, name = null) { for (const m of decodeGrib(toAB(buf), name ? { name } : {})) { const c = cropMsg(m, box); if (c) msgs.push(c); } }
 
-// the regular-grid file the Python helpers write (icon_native.py, claef.py): 'CTWN', header length, JSON header, Float32 fields
+// the regular-grid file the Python helpers write (icon_native.py, claef.py, icon2i.py): 'CTWN', header length, JSON header, Float32 fields
 function readCTWN(tmp) {
   const buf = readFileSync(tmp), hl = buf.readUInt32LE(4), hdr = JSON.parse(buf.toString('utf8', 8, 8 + hl));
   const n = hdr.grid.ni * hdr.grid.nj, base = 8 + hl;
@@ -80,6 +80,22 @@ async function claef() {
   return f;
 }
 const CLAEF_META = { id: 'dir_claef', name: 'C-LAEF', res: '1 km · GeoSphere', color: '#c6ff00', note: 'GeoSphere Austria C-LAEF 1 km (CC BY 4.0) – Jadran sjeverno od 43° N (Kvarner – Vis, Jabuka), ~60 h, svaki sat' };
+
+// ---------------- ItaliaMeteo ICON-2I 2.2 km (MeteoHub open data, CC BY 4.0) ----------------
+// whole Adriatic, runs 00 and 12 UTC, 72 h, hourly. tools/cloud/icon2i.py reads the GRIB files of the model's own grid;
+// until 7.5 ICON-2I came through Open-Meteo, only ~30×17 points for the whole Adriatic (its limit of calls).
+// Besides the wind: rain, CAPE and lightning potential (LPI) – no other model of the package has LPI.
+const ICON2I = 'italia_meteo_arpae_icon_2i';
+async function icon2i() {
+  const tmp = '/tmp/icon2i.bin';
+  const extra = process.env.CTW_2I_EXTRA ?? 'TOT_PREC,CAPE_ML,LPI';
+  const r = spawnSync('python3', [join(dirname(new URL(import.meta.url).pathname), 'icon2i.py'), String(BBOX.s), String(BBOX.n), String(BBOX.w), String(BBOX.e), tmp, extra], { encoding: 'utf8', maxBuffer: 1 << 26, timeout: 12 * 60000 });
+  if (r.stderr) log(r.stderr.trim());
+  if (r.status !== 0) throw new Error((r.stderr || r.error && r.error.message || 'icon2i.py').trim().split('\n').pop());
+  const { hdr, msgs } = readCTWN(tmp);
+  const f = gribToField(msgs.filter(m => m.valid >= t0 - H), null, ICON2I); f.run = { runInit: hdr.run };
+  return f;
+}
 
 // ---------------- ECMWF open data (IFS 0.25°) ----------------
 async function ecmwf() {
@@ -195,23 +211,25 @@ async function aladinPrevious() {
 // ---------------- build ----------------
 const fields = {}, errors = [];
 const times = []; for (let t = t0; t <= t1; t += H) times.push(t);
-for (const [name, job] of [['ICON-EU', () => dwd('eu')], ['ALADIN', aladin], ['C-LAEF', claef], ['ARPEGE', arpege], ['ECMWF', ecmwf], ['GFS', gfs]].filter(([n]) => !process.env.CTW_ONLY || process.env.CTW_ONLY.split(',').includes(n))) {
+for (const [name, job] of [['ICON-EU', () => dwd('eu')], ['ALADIN', aladin], ['C-LAEF', claef], ['ICON-2I', icon2i], ['ARPEGE', arpege], ['ECMWF', ecmwf], ['GFS', gfs]].filter(([n]) => !process.env.CTW_ONLY || process.env.CTW_ONLY.split(',').includes(n))) {
   try { const f = await job(); fields[f.model] = f; }
   catch (e) {
     errors.push(`${name}: ${e.message}`); log('!!', name, e.message);
     if (name === 'ALADIN') try { fields.dir_aladin = await aladinPrevious(); } catch (e2) { log('!!', e2.message); }
   }
 }
-// ICON-2I (best model for the southern Adriatic) and waves/currents via Open-Meteo – optional
+// waves/currents via Open-Meteo; ICON-2I too when MeteoHub did not give it (coarser: ~30 km)
 const settings = { apiKey: process.env.OPEN_METEO_KEY || '' };
-try {
-  const om = await downloadForecast({ bbox: BBOX, modelIds: ['italia_meteo_arpae_icon_2i'], window: { t0, t1: Math.min(t1, t0 + 72 * H) }, quality: 'standard', settings, progress: () => {} });
+const w72 = { t0, t1: Math.min(t1, t0 + 72 * H) };
+if (!fields[ICON2I]) try {
+  const om = await downloadForecast({ bbox: BBOX, modelIds: [ICON2I], window: w72, quality: 'standard', settings, progress: () => {} });
   for (const id of om.models) fields[id] = om.fields[id];
   fields.marine = om.fields.marine;
-  log('ICON-2I + valovi/struje: OK');
-} catch (e) {
-  errors.push('ICON-2I: ' + (e.daily ? 'Open-Meteo dnevni limit (dodaj OPEN_METEO_KEY tajnu za ICON-2I)' : e.message)); log('!! ICON-2I', e.message);
-  try { fields.marine = await fetchOpenMeteoMarine({ grid: gridFor(BBOX, MARINE_STEP, 'standard'), times: times.filter(t => t <= t0 + 8 * 24 * H), settings, progress: () => {} }); log('valovi/struje: OK'); }
+  log('ICON-2I (rezerva, Open-Meteo) + valovi/struje: OK');
+} catch (e) { errors.push('ICON-2I: ' + (e.daily ? 'Open-Meteo dnevni limit (dodaj OPEN_METEO_KEY tajnu za ICON-2I)' : e.message)); log('!! ICON-2I', e.message); }
+if (!fields.marine) {
+  // with ICON-2I: the same 72 h of waves as before; without it: 8 days
+  try { fields.marine = await fetchOpenMeteoMarine({ grid: gridFor(BBOX, MARINE_STEP, 'standard'), times: times.filter(t => t <= (fields[ICON2I] ? w72.t1 : t0 + 8 * 24 * H)), settings, progress: () => {} }); log('valovi/struje: OK'); }
   catch (e2) { errors.push('valovi/struje: ' + e2.message); }
 }
 if (!fields.marine) fields.marine = { lat0: BBOX.s, lon0: BBOX.w, dlat: 1, dlon: 1, nx: 1, ny: 1, times, vars: { wave: new Float32Array(times.length).fill(NaN), waveDir: new Float32Array(times.length).fill(NaN), wavePer: new Float32Array(times.length).fill(NaN), cu: new Float32Array(times.length).fill(NaN), cv: new Float32Array(times.length).fill(NaN) } };

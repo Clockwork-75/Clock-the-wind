@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <title>Clock the Wind</title>
-<style>html { background: #0b1220; }</style>
+<style>html { background: #0b1220; } @keyframes ctwspin { to { transform: rotate(360deg); } }</style>
 <script>
 // Diary of the openings (kept on the device only, shown in Postavke → Provjera prikaza) and a way out instead of an empty screen.
 (function () {
@@ -15,8 +15,8 @@
   if (last && !last.end) { last.end = 'prekinuto'; b.cut = (b.cut || 0) + 1; }
   if (b.cut >= 2) { b.lite = now; b.cut = 0; }
   window.ctwLite = !!b.lite && now - b.lite < 86400000;
-  var me = { t: now, at: 'stranica' }; log.push(me); while (log.length > 10) log.shift(); save();
-  window.ctwBoot = function (at) { if (at) { me.at = at; me.s = Math.round((Date.now() - now) / 100) / 10; save(); } return b; };
+  var sec = function () { return Math.round(performance.now() / 100) / 10; }, me = { t: now, at: 'stranica', p: sec() }; log.push(me); while (log.length > 10) log.shift(); save();
+  window.ctwBoot = function (at) { if (at) { if (at === 'program') me.g = sec(); me.at = at; me.s = Math.round((Date.now() - now) / 100) / 10; save(); } return b; };
   var end = window.ctwEnd = function (e) { if (!me.end) { me.end = e; b.cut = 0; save(); } };
   setTimeout(function () { if (window.ctw) end('u redu'); }, 25000);
   addEventListener('pagehide', function () { end('zatvoreno'); }); document.addEventListener('visibilitychange', function () { if (document.hidden) end('zatvoreno'); });
@@ -56,10 +56,13 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-180.png" type="image/png">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
-<link rel="stylesheet" href="vendor/leaflet/leaflet.css">
-<link rel="stylesheet" href="css/app.css">
 </head>
 <body>
+<!-- the very first picture: here, in the page itself, so it waits for no other file -->
+<div id="first" style="position:fixed;inset:0;z-index:4900;display:grid;place-items:center;background:#0b1220;color:#e8eef7;font:600 24px/1.4 -apple-system,system-ui,sans-serif;text-align:center"><div>Clock the Wind<div style="margin:18px auto 0;width:34px;height:34px;border:3px solid #24405f;border-top-color:#ff9a3c;border-radius:50%;animation:ctwspin 1s linear infinite"></div></div></div>
+<script>(function () { var i = setInterval(function () { if (document.getElementById('intro') || window.ctw) { clearInterval(i); var f = document.getElementById('first'); if (f) f.remove(); } }, 60); })();</script>
+<link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+<link rel="stylesheet" href="css/app.css">
 <div id="map"></div>
 
 <!-- top bar -->

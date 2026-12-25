@@ -1,5 +1,5 @@
 // Clock the Wind service worker: app shell offline + cache-as-you-go map tiles.
-const SHELL = 'ctw-shell-v104';
+const SHELL = 'ctw-shell-v105';
 const TILES = 'ctw-tiles-v2';   // v2: old cache may hold CARTO "API key required" tiles
 const ASSETS = [
   './', 'index.html', 'css/app.css', 'manifest.webmanifest',
@@ -49,6 +49,15 @@ self.addEventListener('install', e => {
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => (k.startsWith('ctw-shell') && k !== SHELL) || (k.startsWith('ctw-tiles') && k !== TILES)).map(k => caches.delete(k)))).then(() => self.clients.claim()));
 });
+// tiles saved for offline: in one database (js/db.js); thousands of separate files in the cache made every start of the app slower. What an
+// earlier version saved in the cache is read from there until the app has moved it
+let tdb;
+const savedTile = async url => {
+  const d = await (tdb || (tdb = new Promise((res, rej) => { const r = indexedDB.open(TILES + '-db', 1); r.onupgradeneeded = () => r.result.createObjectStore('t'); r.onsuccess = () => res(r.result); r.onerror = () => { tdb = null; rej(r.error); }; })));
+  const x = await new Promise((res, rej) => { const q = d.transaction('t').objectStore('t').get(url); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); });
+  if (x) return new Response(x.b, { headers: { 'Content-Type': x.type } });
+  return await caches.has(TILES) ? (await caches.open(TILES)).match(url) : undefined;
+};
 const isTile = u => /basemaps\.cartocdn\.com|arcgisonline\.com|openseamap\.org|emodnet-bathymetry\.eu\/wms/.test(u);
 const isApi = u => /open-meteo\.com|meteomatics\.com|rainviewer\.com|view\.eumetsat\.int|raw\.githubusercontent\.com/.test(u);   // live radar / lightning: always fresh, never cached
 self.addEventListener('fetch', e => {
@@ -58,11 +67,7 @@ self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET' || isApi(url) || url.includes('/proxy') || /\.ctw(\?|$)|\.grib2?(\?|$)|[?&]t=\d/.test(url)) return;
   if (new URL(url).pathname.includes('/rsh/')) return;   // Clock the RSH is an app of its own, with its own worker
   if (isTile(url)) {
-    e.respondWith(caches.open(TILES).then(async c => {
-      const hit = await c.match(url);
-      const net = fetch(e.request).then(r => { if (r.ok) c.put(url, r.clone()); return r; }).catch(() => hit);
-      return hit || net;
-    }));
+    e.respondWith((async () => (await within(savedTile(url), 2500).catch(() => undefined)) || fetch(e.request))());
     return;
   }
   if (url.includes('/data/relief/')) {
@@ -74,8 +79,11 @@ self.addEventListener('fetch', e => {
   // Nothing may wait without end: a silent network (or storage of the device that does not answer) used to leave a black screen
   e.respondWith((async () => {
     const u = new URL(url), own = u.origin === location.origin, nav = e.request.mode === 'navigate' && own;
-    const hit = await within(caches.open(SHELL).then(c => c.match(e.request, { ignoreSearch: true })), 3000).catch(() => undefined);
-    if (hit && own && OWN.has(u.pathname) && !FRESH.test(u.pathname)) return hit;
+    let late = false; const mine = own && OWN.has(u.pathname) && !FRESH.test(u.pathname), look = caches.open(SHELL).then(c => c.match(e.request, { ignoreSearch: true }));
+    const hit = await within(look, 3000).catch(() => { late = true; });
+    if (hit && mine) return hit;
+    // slow storage (just after the device woke the app up): the file is most likely here, so whichever comes first – never only the network
+    if (late && mine) try { return await Promise.any([within(look, 45000).then(h => h || Promise.reject()), within(fetch(e.request, { cache: 'no-cache' }), 45000).then(r => r.ok ? r : Promise.reject())]); } catch (x) { return nav ? sorry() : Response.error(); }
     const kept = async () => hit || await within(caches.match(e.request, { ignoreSearch: true }).then(k => k || (nav ? caches.open(SHELL).then(c => c.match('./')) : undefined)), 3000).catch(() => undefined);
     let r; try { r = await within(fetch(e.request, { cache: 'no-cache' }), hit ? 6000 : nav ? 12000 : 60000); } catch (x) { const k = await kept(); if (k) return k; if (nav) return sorry(); throw x; }
     if (r.ok) { if (own) { const copy = r.clone(); caches.open(SHELL).then(c => c.put(e.request, copy)).catch(() => {}); } return r; }

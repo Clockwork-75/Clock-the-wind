@@ -10,11 +10,11 @@ import { DIRECT, directUsable, nativeAvailable, downloadDirect, exportPackage, i
 import { WeatherLayer, ParticleLayer, ChartLayer, DepthLayer, LAYERS, decodeCoast, decodeWorld, colorFor, ISOBATHS } from './layers.js';
 import { PRESETS, REGATTAS, PLACES } from './courses.js';
 import { speedDirFromUV, distNm, bearing, fmtLatLon, angDiff } from './geo.js';
-import { kv } from './db.js';
+import { kv, putTiles, countTiles, moveTiles } from './db.js';
 import { playIntro } from './intro.js';
 import { buildClockW, clockwWindow, isClockW, clockwMeta, isDerived } from './ensemble.js';
 import { Gps, GPS } from './gps.js';
-import { RSH, store, TILE_CACHE } from './region.js';
+import { RSH, store } from './region.js';
 import * as RH from './rsh.js';
 playIntro();
 
@@ -1817,13 +1817,14 @@ async function cacheTiles() {
       if (settings.seamarks) urls.push(fill('https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png'));
     }
   }
-  const cache = await caches.open(TILE_CACHE);
+  let kept = 0, full = false;
   const tt = $('#tileText');
-  for (let i = 0; i < urls.length; i += 8) {
-    await Promise.all(urls.slice(i, i + 8).map(u => fetch(u, { mode: 'cors' }).then(r => r.ok && cache.put(u, r)).catch(() => {})));
+  for (let i = 0; i < urls.length && !full; i += 8) {
+    const L = (await Promise.all(urls.slice(i, i + 8).map(u => fetch(u, { mode: 'cors' }).then(async r => r.ok && [u, await r.arrayBuffer(), r.headers.get('Content-Type') || 'image/png']).catch(() => null)))).filter(Boolean);
+    try { await putTiles(L); kept += L.length; } catch (e) { full = true; }
     tt.textContent = `Spremljeno ${Math.min(urls.length, i + 8)}/${urls.length} pločica`;
   }
-  toast('Karta spremljena za offline');
+  toast(full ? `Memorija uređaja je puna – spremljeno ${kept} pločica` : kept < urls.length ? `Spremljeno ${kept} od ${urls.length} pločica – za ostale pokušaj ponovno` : 'Karta spremljena za offline', full || kept < urls.length ? 6000 : undefined);
 }
 
 // ---------------- routing tab ----------------
@@ -2649,7 +2650,7 @@ function viewCheck() {
   const t0 = st.time; setTime(t0 + 2 * H); const h1 = hash(); setTime(t0);
   L.push(`Slika vjetra: platno ${cv ? cv.width + '×' + cv.height : 'nema'}, obojenih uzoraka ${h0[1]} · nacrtano za +2 h ${h0[0] === h1[0] ? 'ISTO' : 'drugačije'}`);
   L.push(`Replay: ${rp.on ? 'radi' : 'stoji'} · iscrtavanja ${rp.full} · obnova platna ${rp.heal} · svakih ${Math.round(rp.every)} ms · brzina ${replaySpeed()} s/s`);
-  const ob = window.ctwBoot && ctwBoot(); if (ob) { L.push('Otvaranja: ' + ob.log.slice().reverse().map(x => `${fmtTime(x.t, false)} ${x.end || 'upravo otvoreno'} (${x.at}${x.s ? ' ' + x.s + ' s' : ''})`).join(' · ')); if (ob.lite) { delete ob.lite; ctwBoot('prikaz'); if (window.ctwLite) L.push('Puni prikaz je opet uključen – zatvori aplikaciju i otvori je ponovno.'); } }
+  const ob = window.ctwBoot && ctwBoot(); if (ob) { L.push('Otvaranja: ' + ob.log.slice().reverse().map(x => `${fmtTime(x.t, false)} ${x.end || 'upravo otvoreno'} (${x.at}${x.s ? ' ' + x.s + ' s' : ''}${x.p != null ? `; stranica ${x.p} s, program ${x.g != null ? x.g + ' s' : '–'}` : ''})`).join(' · ')); if (ob.lite) { delete ob.lite; ctwBoot('prikaz'); if (window.ctwLite) L.push('Puni prikaz je opet uključen – zatvori aplikaciju i otvori je ponovno.'); } }
   if (state.relief) L.push(`Slike reljefa u memoriji: ${state.relief.stat().n} (${state.relief.stat().mb} MB)`);
   L.push(errLog.length ? 'Greške: ' + errLog.join(' | ') : 'Greške: nema');
   return L;
@@ -2921,7 +2922,7 @@ function renderSettingsTab() {
   if (el.querySelector('#landStyle')) el.querySelector('#landStyle').onchange = e => { settings.landStyle = e.target.value; saveSettings(); updateLandDetail(); chartLayer.draw(); depthLayer.draw(); };
   el.querySelector('#landDet').onchange = e => { settings.landDetail = e.target.checked; saveSettings(); updateLandDetail(); toast(e.target.checked ? `Detaljno kopno od zuma ${LAND_DETAIL_Z} (uz internet)` : 'Detaljno kopno isključeno'); };
   el.querySelector('#colors').onchange = e => { state.colors = settings.colors = e.target.checked; saveSettings(); wxLayer.draw(); };
-  el.querySelector('#viewCheck').onclick = () => { const o = el.querySelector('#viewCheckOut'); try { o.textContent = viewCheck().join('\n'); } catch (e) { o.textContent = 'Provjera nije uspjela: ' + e.message; } };
+  el.querySelector('#viewCheck').onclick = () => { const o = el.querySelector('#viewCheckOut'); try { o.textContent = viewCheck().join('\n'); countTiles().then(x => { o.textContent += `\nPločice za rad bez mreže: ${x.n}${x.old ? ` + ${x.old} u starom spremniku` : ''}`; }).catch(() => {}); } catch (e) { o.textContent = 'Provjera nije uspjela: ' + e.message; } };
   el.querySelector('#hires').onchange = e => { state.hiRes = settings.hiRes = e.target.checked; saveSettings(); wxLayer.draw(); };
   el.querySelector('#ovl').onchange = e => { state.colorOverLand = settings.colorOverLand = e.target.checked; saveSettings(); wxLayer.draw(); };
   el.querySelector('#opac').oninput = e => { state.opacity = settings.opacity = +e.target.value; saveSettings(); wxLayer.draw(); };
@@ -3429,6 +3430,7 @@ addEventListener('online', netStatus); addEventListener('offline', netStatus); n
     navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadCtl && !reloaded && !rp.on && !dlBusy) { reloaded = true; if (window.ctwEnd) ctwEnd('nova verzija'); location.reload(); } });
     navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => { reg.update().catch(() => {}); document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); }); }).catch(e => console.warn('sw', e));
   }
+  setTimeout(() => moveTiles(() => !document.hidden && !dlBusy && !rp.on && !gpsRouting).catch(e => console.warn('pločice', e)), 45000);   // tiles of an earlier version, once
   // model-run watcher: tells you when a newer run is available than the one you raced with
   const watch = async () => { if (state.set && navigator.onLine) { state.newRuns = await checkNewRuns(state.set).catch(() => []); renderChips(); $('#btnRefresh').classList.toggle('badge', state.newRuns.length > 0); } };
   watch(); setInterval(watch, 20 * 60000);

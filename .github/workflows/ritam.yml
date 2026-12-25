@@ -1,0 +1,40 @@
+# Clock the Wind – keeps the Adriatic data fresh. GitHub starts scheduled workflows hours late (measured: every 6.6 h instead of
+# every 30 min), so one small job starts the others on time and hands over to its successor. The schedule only revives it.
+name: Ritam
+on:
+  schedule:
+    - cron: '19,49 * * * *'
+  workflow_dispatch:
+permissions:
+  actions: write
+concurrency:
+  group: ritam
+  cancel-in-progress: false
+jobs:
+  ritam:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      GH_TOKEN: ${{ github.token }}
+      R: ${{ github.repository }}
+    steps:
+      - name: Pokreći na vrijeme
+        run: |
+          DO=$(( $(date +%s) + 330*60 ))
+          # start a workflow unless a good (or still running) run of it began less than $2 minutes ago; after a failed one wait $3 minutes
+          kreni() {
+            j=$(gh api "repos/$R/actions/workflows/$1/runs?per_page=5&branch=main" 2>/dev/null) || return 0
+            dobar=$(jq -r '[.workflow_runs[] | select(.conclusion != "failure" and .conclusion != "cancelled" and .conclusion != "timed_out")][0].created_at // "2020-01-01T00:00:00Z"' <<< "$j")
+            zadnji=$(jq -r '.workflow_runs[0].created_at // "2020-01-01T00:00:00Z"' <<< "$j"); n=$(date +%s)
+            if [ $(( n - $(date -d "$dobar" +%s) )) -ge $(( $2 * 60 )) ] && [ $(( n - $(date -d "$zadnji" +%s) )) -ge $(( $3 * 60 )) ]; then
+              gh api -X POST "repos/$R/actions/workflows/$1/dispatches" -f ref=main && echo "$(date -u +%H:%M) $1" || echo "$(date -u +%H:%M) $1 nije krenuo"
+            fi
+          }
+          while [ $(date +%s) -lt $DO ]; do
+            kreni obs.yml 29 9
+            kreni munje.yml 10 10
+            kreni prognoza.yml 178 30
+            sleep 60
+          done
+          gh api -X POST "repos/$R/actions/workflows/ritam.yml/dispatches" -f ref=main

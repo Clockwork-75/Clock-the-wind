@@ -2047,7 +2047,8 @@ function showObs(p) {
   const err = obsModelErr(p, state.wind), mname = modelById(state.modelId).name;
   const row = (l, v) => v == null || v === '' ? '' : `<tr><td>${l}</td><td><b>${v}</b></td></tr>`;
   const SRC = { amp: RSH ? 'Bureau of Meteorology (Australija)' : 'DHMZ automatska postaja (10 min)', xml: 'DHMZ (satno)', buoy: 'DHMZ plutača', metar: 'METAR (aerodrom)', arso: 'ARSO', izor: 'IZOR (Institut za oceanografiju)', cro: 'Crometeo.hr' };
-  const srcs = [...new Set((p.src || []).map(x => SRC[x.split(':')[0]] || x))].join(' · ');
+  const srcTxt = x => { const [k, id] = x.split(':'); return k === 'mm' ? `DHMZ automatska postaja (putem <a href="https://crometeo.hr/station/${id}" target="_blank" rel="noopener">Crometeo.hr</a>)` : SRC[k] || x; };
+  const srcs = [...new Set((p.src || []).map(srcTxt))].join(' · ');
   const kindTxt = p.kind === 'buoy' ? 'plutača DHMZ' : p.kind === 'lighthouse' ? 'svjetionik' : p.vol ? 'volonterska postaja' : 'postaja';
   if (p.off) {
     const recent = p.seen && Date.now() / 1000 - p.seen < 3 * 3600;
@@ -2070,7 +2071,7 @@ function showObs(p) {
     ${sparkline(sr, ['pres'], { title: 'Tlak (hPa)', colors: ['#c9a2ff'], dec: 0, min: 4 })}
     ${p.kind === 'buoy' ? sparkline(sr, ['hs', 'hmax'], { title: 'Valovi (m)', colors: ['#5ab0ff', '#ff5a8a'], zero: true, dec: 1, min: 1 }) : ''}
     ${sparkline(sr, ['tair'], { title: 'Temperatura zraka (°C)', colors: ['#ff8a5a'], dec: 0, min: 2 })}
-    ${p.vol ? `<small class="muted">Mjerenja: <a href="https://crometeo.hr/station/${p.id.slice(2)}" target="_blank" rel="noopener">Crometeo.hr – stranica postaje</a>. Privatna postaja, neslužbeni podaci. ${p.ok ? 'Vjetar joj se slaže s okolinom, pa pomaže i u izradi MOJE.' : 'Može biti u zavjetrini: zasad se samo prikazuje, a u MOJU ulazi tek kad se višednevnom usporedbom potvrdi.'}</small></div>` : `<small class="muted">Izvori: ${srcs}${p.by && (p.src || []).length > 1 ? ` – vjetar sada iz: ${SRC[p.by] || p.by}` : ''}. Izvorni nekontrolirani podaci${p.kind === 'buoy' ? '; plutača očitana s grafa' : !RSH && (p.src || []).some(x => x.startsWith('amp:')) ? '; automatska postaja očitana s grafa' : ''}.</small></div>`}`;
+    ${p.vol ? `<small class="muted">Mjerenja: <a href="https://crometeo.hr/station/${p.id.slice(2)}" target="_blank" rel="noopener">Crometeo.hr – stranica postaje</a>. Privatna postaja, neslužbeni podaci. ${p.ok ? 'Vjetar joj se slaže s okolinom, pa pomaže i u izradi MOJE.' : 'Može biti u zavjetrini: zasad se samo prikazuje, a u MOJU ulazi tek kad se višednevnom usporedbom potvrdi.'}</small></div>` : `<small class="muted">Izvori: ${srcs}${p.by && (p.src || []).length > 1 ? ` – vjetar sada iz: ${p.by === 'mm' ? 'Crometeo.hr' : SRC[p.by] || p.by}` : ''}. Izvorni nekontrolirani podaci${p.kind === 'buoy' ? '; plutača očitana s grafa' : !RSH && (p.src || []).some(x => x.startsWith('amp:')) ? '; automatska postaja očitana s grafa' : ''}.</small></div>`}`;
   L.popup({ maxWidth: 320, className: 'obspopup', autoPanPaddingTopLeft: [12, innerWidth <= 700 ? 118 : 70], autoPanPaddingBottomRight: [12, 90] }).setLatLng([p.lat, p.lon]).setContent(html).openOn(map);
 }
 // a fresh MOJA, made from the start from the newest measurements (pressing '+ Sada')
@@ -2526,7 +2527,7 @@ function windOfRoute() {
 function viewCheck() {
   const st = state, s = st.set, H = 3600000, L = [];
   L.push(`GPS: ${gps.status()}${gps.fix ? ` ±${Math.round(gps.fix.acc)} m` : ''} · primljeno ${gps.count}, odbačeno ${gps.rejected} · trag ${gps.track.length}`);
-  L.push(`Verzija 7.5 · izvor ${s ? s.source || s.quality : '–'} · paket izrađen ${s && s.created ? fmtTime(+s.created) : '–'}`);
+  L.push(`Verzija 7.5.1 · izvor ${s ? s.source || s.quality : '–'} · paket izrađen ${s && s.created ? fmtTime(+s.created) : '–'}`);
   if (!s || !st.wind) { L.push('Nema prognoze na karti'); return L; }
   const f = st.wind, ft = f.times, step = ft.length > 1 ? (ft[1] - ft[0]) / H : 0;
   L.push(`Karta: ${modelById(st.modelId).name} (${st.modelId}) · sloj ${st.layer} · polje je model iz paketa: ${s.fields[st.modelId] === f ? 'da' : 'NE'}`);
@@ -2800,7 +2801,7 @@ function renderSettingsTab() {
     <button id="introPlay" class="btn block">Pokaži animaciju</button>
     <button id="viewCheck" class="btn block">Provjera prikaza</button>
     <div id="viewCheckOut" class="note" style="white-space:pre-line;user-select:text;-webkit-user-select:text"></div>
-    <div class="note">${RSH ? "Clock the RSH 1.0" : "Verzija 7.5"} · Instaliraj: Safari → Dijeli → „Dodaj na početni zaslon" (iPhone/iPad) ili Safari → Datoteka → „Dodaj u Dock" (Mac).</div>
+    <div class="note">${RSH ? "Clock the RSH 1.0" : "Verzija 7.5.1"} · Instaliraj: Safari → Dijeli → „Dodaj na početni zaslon" (iPhone/iPad) ili Safari → Datoteka → „Dodaj u Dock" (Mac).</div>
     <h3>Obriši ClockW modele</h3>
     <div id="cwDelBox">${cwDeleteHtml()}</div>
     <h3>Obriši sve</h3>

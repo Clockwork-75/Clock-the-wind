@@ -790,7 +790,7 @@ async function openDecision() {
     if (!decisionUi) {
       $('#tab-decision').innerHTML = '<div class="note">Učitavam…</div>';
       const { initDecision } = await import('./decisiontab.js');
-      decisionUi = initDecision({ L, map, state, course, toast, fmtTime, escH, modelById, mcol, getWorkers, marksForRouting, raceStart, loadObs, closeSheet,
+      decisionUi = initDecision({ L, map, state, course, toast, fmtTime, escH, modelById, mcol, getWorkers, marksForRouting, raceStart, loadObs, closeSheet, PAST: OBS_URL.replace('obs.json', 'past.json'),
         models: () => state.set.models.filter(id => !isDerived(id) && id !== 'marine' && state.set.fields[id] && state.set.fields[id].vars && state.set.fields[id].vars.u),
         routeOpts: () => ({ efficiency: settings.efficiency / 100, tackPenaltySec: settings.tackPenaltySec, gybePenaltySec: settings.gybePenaltySec, dtMin: settings.dtMin, useCurrents: settings.useCurrents, wavePenalty: settings.wavePenalty }),
         fix: async () => {   // position now + the next mark; GPS goes off again if it was off

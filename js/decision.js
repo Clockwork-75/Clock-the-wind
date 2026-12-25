@@ -39,7 +39,7 @@ export function findSplits(routes, mask) {
     let kd = best.k; while (kd > 0 && apart(kd - 1) > near) kd--; if (kd > 0) kd--;
     const all = rep.map(x => P[x][kd]), D = kd === 0 && apart(0) > near ? { lat: a.lat, lon: a.lon, t: Math.min(...legs.map(x => x[l][0].t)), s: 0, atStart: true } : { lat: all[0].lat, lon: all[0].lon, t: Math.min(...all.map(p => p.t)), s: S[kd] };
     const sides = G.length === 2 ? ['Lijevo', 'Desno'] : ['Lijevo', 'Sredina', 'Desno'];
-    const options = G.map((m, i) => { const r = rep[i], g = P[r][best.k]; return { side: sides[i], models: m.map(x => routes[x].id), rep: routes[r].id, gate: { lat: g.lat, lon: g.lon, t: g.t }, track: legs[r][l] }; });
+    const options = G.map((m, i) => { const r = rep[i], g = P[r][best.k]; return { side: sides[i], models: m.map(x => routes[x].id), rep: routes[r].id, gate: { lat: g.lat, lon: g.lon, t: g.t }, track: legs[r][l], tD: D.atStart ? 0 : P[r][kd].t }; });
     out.push({ leg: l, from: a, to: b, L, gap: best.gap, D, options, t0: median(legs.map(x => x[l][0].t)), end: median(legs.map(x => x[l][x[l].length - 1].t)) });
   }
   return out.sort((x, y) => y.gap / Math.sqrt(y.L) - x.gap / Math.sqrt(x.L));
@@ -47,6 +47,14 @@ export function findSplits(routes, mask) {
 // T[k][j] = hours of option k if model j is right, T0[j] = the best route of model j. Loss in minutes; null where unknown
 export function losses(T, T0) {
   return T.map(r => r.map((v, j) => { const m = Math.min(...T.map(q => q[j] ?? Infinity), T0[j] ?? Infinity); return v == null || m === Infinity ? null : (v - m) * 60; }));
+}
+
+// a side that is never clearly better than another one, whichever model is right, is no choice at all
+export function dropWorse(split) {
+  const L = split.loss, mean = r => { const v = r.filter(x => x != null); return v.length ? v.reduce((a, x) => a + x, 0) / v.length : Infinity; }; let keep = L.map((_, k) => k);
+  for (const k of [...keep].sort((a, b) => mean(L[b]) - mean(L[a]))) if (keep.length > 1 && keep.some(q => q !== k && L[k].every((v, j) => v == null || L[q][j] != null && L[q][j] <= v + .5))) keep = keep.filter(x => x !== k);
+  split.options = keep.map(k => split.options[k]); split.loss = keep.map(k => L[k]); if (keep.length === 2) split.options.forEach((o, i) => { o.side = i ? 'Desno' : 'Lijevo'; });
+  return split;
 }
 
 // ---- measurements ----
@@ -66,10 +74,12 @@ export function reading(p, series, t) {
   return vec(p, b);
 }
 const wind = (f, p, t) => { if (t < f.times[0] - 60000 || t > (f.validUntil || f.times[f.times.length - 1]) + 60000) return null; const o = sample(f, ['u', 'v'], p.lat, p.lon, t, []); return o[0] === o[0] ? o : null; };
+// what a model said for a station at a past time (past.json of the measuring job), between two full hours
+const said = (P, id, pid, t) => { const m = P && P[id]; if (!m) return null; const a = Math.floor(t / H1) * H1, f = (t - a) / H1, x = m[a] && m[a][pid], y = f > .02 ? m[a + H1] && m[a + H1][pid] : x; return x && y ? [x[0] + (y[0] - x[0]) * f, x[1] + (y[1] - x[1]) * f] : null; };
 // mean vector error (kn) of every model at those stations over the 6 h before `t`, on the same readings for all of them
-export function fit(fields, st, series, t, hours = 6) {
+export function fit(fields, st, series, t, past, ids, hours = 6) {
   const M = fields.length, R = [];
-  for (let h = 0; h < hours; h++) for (const { p, w } of st) { const tt = t - h * H1, o = reading(p, series, tt); if (!o) continue; const e = fields.map(f => { const v = wind(f, p, tt); return v ? Math.hypot(v[0] - o[0], v[1] - o[1]) : NaN; }); if (e.some(x => x === x)) R.push([w, e, h, p.id]); }
+  for (let h = 0; h < hours; h++) for (const { p, w } of st) { const tt = t - h * H1, o = reading(p, series, tt); if (!o) continue; const e = fields.map((f, j) => { const v = said(past, ids[j], p.id, tt) || wind(f, p, tt); return v ? Math.hypot(v[0] - o[0], v[1] - o[1]) : NaN; }); if (e.some(x => x === x)) R.push([w, e, h, p.id]); }
   const use = fields.map((_, j) => R.length > 0 && R.filter(r => r[1][j] === r[1][j]).length >= .6 * R.length), Q = R.filter(r => r[1].every((x, j) => !use[j] || x === x));
   const s = Q.reduce((a, r) => a + r[0], 0), err = Array.from({ length: M }, (_, j) => use[j] && s ? Q.reduce((a, r) => a + r[0] * r[1][j], 0) / s : NaN);
   return { err, n: Q.length, places: new Set(Q.map(r => r[3])).size, hours: new Set(Q.map(r => r[2])).size };

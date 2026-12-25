@@ -16,10 +16,10 @@ export function initDecision(c) {
   const say = t => { d.busy = t; const b = el() && el().querySelector('#dcBusy'); if (b) b.textContent = t; };
   // all routes of a stage over the free workers
   async function many(jobs, label, F) {   // F = the forecast as it was at the start: a refill meanwhile must not mix two forecasts
-    const ws = c.getWorkers(), out = new Array(jobs.length), polar = state.polar.serialize(), marine = F.marine; let next = 0, done = 0; say(`${label} 0/${jobs.length}`);
+    const ws = c.getWorkers(), base = c.routeOpts(), step = L => Math.max(base.dtMin, L > 90 ? 20 : L > 45 ? 15 : 10), out = new Array(jobs.length), polar = state.polar.serialize(), marine = F.marine; let next = 0, done = 0; say(`${label} 0/${jobs.length}`);
     await Promise.all(ws.map(async w => { while (next < jobs.length) { const i = next++, J = jobs[i], id = Math.random();
       out[i] = await new Promise(ok => { const f = e => { if (e.data.id !== id || e.data.progress != null) return; w.removeEventListener('message', f); ok(e.data.result); }; w.addEventListener('message', f);
-        w.postMessage({ cmd: 'route', id, wind: F[J.m], marine, polar, marks: J.marks, startTime: J.t, opts: { ...c.routeOpts(), sails: false, prune: 'hybrid', headingStep: 4, sectorDeg: 2 } }); });
+        w.postMessage({ cmd: 'route', id, wind: F[J.m], marine, polar, marks: J.marks, startTime: J.t, opts: { ...base, dtMin: step(J.marks.slice(1).reduce((q, m, k) => q + distNm(J.marks[k].lat, J.marks[k].lon, m.lat, m.lon), 0)), sails: false, prune: 'hybrid', headingStep: 4, sectorDeg: 2 } }); });
       say(`${label} ${++done}/${jobs.length}`); } }));
     return out;
   }
@@ -35,17 +35,22 @@ export function initDecision(c) {
       const S = X.findSplits(ok, state.mask).slice(0, 3), jobs = [];
       for (const s of S) { s.name0 = marks[s.leg].name || (s.leg ? 'Oznaka ' + s.leg : 'Start'); s.name1 = marks[s.leg + 1].name || 'Oznaka ' + (s.leg + 1); s.t0 = s.leg ? s.t0 : t0; s.job = jobs.length; for (const op of s.options) for (const r of ok) jobs.push({ m: r.id, marks: [s.from, { ...op.gate, name: 'g' }, s.to], t: s.t0 }); if (s.leg) for (const r of ok) jobs.push({ m: r.id, marks: [s.from, s.to], t: s.t0 }); }
       const Q = jobs.length ? await many(jobs, 'Što gubiš ako pogriješiš', F0) : [], J = ok.length, h = r => r && r.ok ? (r.eta - r.startTime) / H1 : null;
-      for (const s of S) { const T = s.options.map((_, k) => ok.map((_, j) => h(Q[s.job + k * J + j]))), T0 = s.leg ? ok.map((_, j) => h(Q[s.job + s.options.length * J + j])) : ok.map(r => (r.legs[0].eta - t0) / H1); s.loss = X.losses(T, T0); s.max = Math.max(0, ...s.loss.flat().filter(v => v != null)); s.safe = s.loss.findIndex(r => r.every(v => v == null || v < 1)); }
+      for (const s of S) { const T = s.options.map((_, k) => ok.map((_, j) => h(Q[s.job + k * J + j]))), T0 = s.leg ? ok.map((_, j) => h(Q[s.job + s.options.length * J + j])) : ok.map(r => (r.legs[0].eta - t0) / H1); s.loss = X.losses(T, T0); s.max = Math.max(0, ...s.loss.flat().filter(v => v != null)); s.safe = s.loss.findIndex(r => r.every(v => v == null || v < 1)); if (s.safe < 0) { X.dropWorse(s); if (s.options.length === 1) s.safe = 0; } }
       d.res = { set, F: F0, live, t0, at: Date.now(), models: ok.map(r => r.id), eta: ok.map(r => r.eta), splits: S.filter(s => s.max >= 1 && s.safe < 0).sort((a, b) => a.leg - b.leg), safe: S.filter(s => s.max >= 1 && s.safe >= 0).map(s => ({ a: s.name0, b: s.name1, side: s.options[s.safe].side, max: s.max })), small: S.length > 0, out: M.filter(id => !ok.some(r => r.id === id)) };
-      say('Uspoređujem s mjerenjima…'); await c.loadObs(); d.busy = ''; assess(); hide(); render(); follow();
+      say('Uspoređujem s mjerenjima…'); await Promise.all([c.loadObs(), loadPast()]); d.busy = ''; assess(); hide(); render(); follow();
     } catch (e) { d.busy = ''; render(); toast('Odluka: ' + e.message, 7000); }
+  }
+  // what the models said for the last 12 h at the stations: the cloud package itself starts only ~2 h back
+  async function loadPast() {
+    if (d.past && Date.now() - d.past.got < 8 * 60000 || !navigator.onLine) return;
+    try { const r = await fetch(c.PAST + '?t=' + Math.floor(Date.now() / 300000), { cache: 'no-cache' }); if (r.ok) d.past = { ...await r.json(), got: Date.now() }; } catch { /* the package alone, with fewer hours */ }
   }
   // which side the measurements support now, and how that changed in the last hours
   function assess() {
     const r = d.res, o = state.obs; if (!r) return; const F = r.models.map(id => state.set && state.set.fields[id] || r.F[id]), now = Date.now();
     const sk = o && o.skill && (o.skill['72h'] || o.skill['24h']) || [], prior = r.models.map(id => { const x = sk.find(q => q.id === id); return x ? x.mae : NaN; });
     for (const s of r.splits) {
-      const lead = (s.D.t - now) / H1, st = o ? X.stations(s, o.places) : [], fresh = o && now / 1000 - o.created < 3 * 3600, one = t => { const f = X.fit(F, st, o.series || {}, t), w = X.weights(f.err, Math.max(0, (s.D.t - t) / H1)); return { t, f, ...X.lean(s.loss, w, f.err), w }; };
+      const lead = (s.D.t - now) / H1, st = o ? X.stations(s, o.places) : [], fresh = o && now / 1000 - o.created < 3 * 3600, one = t => { const f = X.fit(F, st, o.series || {}, t, d.past && d.past.models, r.models), w = X.weights(f.err, Math.max(0, (s.D.t - t) / H1)); return { t, f, ...X.lean(s.loss, w, f.err), w }; };
       s.lead = lead; s.early = lead > 12; s.use = !s.early && fresh && st.length > 0; s.now = null; s.past = [];
       if (s.use) { const t = o.created * 1000, a = one(t); if (a.f.n >= 6 && a.f.places >= 2 && a.side >= 0) { s.now = a; s.past = [3, 2, 1].map(h => one(t - h * H1)).filter(q => q.f.n >= 6 && q.f.hours >= 2 && q.side >= 0); } }
       s.sum = s.now || { ...X.lean(s.loss, X.weights(prior, 8), prior), prior: true };
@@ -58,7 +63,7 @@ export function initDecision(c) {
   function follow() {
     clearInterval(d.timer); d.timer = setInterval(async () => {
       const r = d.res; if (!r || !r.splits.some(s => s.D.t > Date.now() - H1 / 2)) return clearInterval(d.timer); if (document.hidden || d.busy) return;
-      const was = r.splits.map(s => s.now ? s.now.side : -1); await c.loadObs(true); assess();
+      const was = r.splits.map(s => s.now ? s.now.side : -1); await Promise.all([c.loadObs(true), loadPast()]); assess();
       r.splits.forEach((s, i) => { if (s.now && s.lead > 0 && s.now.side !== was[i] && s.now.clear >= .5) toast(`Odluka do ${fmtTime(s.D.t, false)}: mjerenja sada naginju ${WAY[s.options[s.now.side].side]}`, 8000); });
       if (open()) render();
     }, 10 * 60000);
@@ -72,7 +77,7 @@ export function initDecision(c) {
   const hide = () => { layer.clearLayers(); layer.remove(); d.shown = -1; };
   function show(i) {
     hide(); const s = d.res.splits[i]; d.shown = i; c.closeSheet(); layer.addTo(map);
-    const way = s.options.map(o => [[s.D.lat, s.D.lon], ...o.track.filter(q => q.t > s.D.t + 60000).map(q => [q.lat, q.lon])]); map.fitBounds(way.flat(), { padding: [60, 90], animate: false });
+    const way = s.options.map(o => [[s.D.lat, s.D.lon], ...o.track.filter(q => q.t > Math.max(s.D.t, o.tD) + 60000).map(q => [q.lat, q.lon])]); map.fitBounds(way.flat(), { padding: [60, 90], animate: false });
     // the names stand outside of the lines: the left one to the left of the way, the right one to the right, the middle one further on; the time behind the start of the decision
     const px = q => map.latLngToContainerPoint(q), a = px([s.D.lat, s.D.lon]), z = px(way[0][way[0].length - 1]), l = Math.hypot(z.x - a.x, z.y - a.y) || 1, ux = (z.x - a.x) / l, uy = (z.y - a.y) / l, at = (x, y) => `left:${Math.round(x)}px;top:${Math.round(y)}px`;
     s.options.forEach((o, k) => { const p = way[k], C = COL[o.side], side = o.side === 'Lijevo' ? 1 : o.side === 'Desno' ? -1 : 0, along = q => { const e = px(q); return (e.x - a.x) * ux + (e.y - a.y) * uy; };
@@ -87,17 +92,20 @@ export function initDecision(c) {
     const a = s.now, o = s.options; if (s.lead < -.1) return 'Vrijeme za ovu odluku je prošlo.';
     if (!a) return s.early ? `Prerano za mjerenja: odluka je za ${Math.round(s.lead)} h, a mjerenja vrijede tek zadnjih 12 h prije nje. Zasad vrijedi dosadašnja točnost modela.` : 'Nema dovoljno svježih mjerenja uz ovaj dio staze. Zasad vrijedi dosadašnja točnost modela.';
     const far = s.lead > 3, pct = a.clear >= 2 ? (far ? 8 : 9) : a.clear >= 1 ? (far ? 7 : 8) : far ? 7 : 7.5;
+    const by = a.err.map((v, k) => [v, k]).filter(x => x[0] === x[0]).sort((x, y) => x[0] - y[0]), out = by[2] && by[2][0] - by[1][0] >= 1 ? by[2] : null;
+    if (a.clear < .5 && out) return `Mjerenja govore <b>protiv</b> ${chip(o[out[1]], { Lijevo: 'lijeve strane', Sredina: 'sredine', Desno: 'desne strane' }[o[out[1]].side])}: ti modeli griješe ${n1(out[0] - by[0][0])} čv više. Između preostale dvije još ne presuđuju.`;
     if (a.clear < .5) return `Mjerenja <b>još ne presuđuju</b>: skupine modela jednako dobro pogađaju postaje (razlika ${n1(a.clear)} čv).`;
-    return `Mjerenja ${a.clear >= 1 ? '<b>jasno</b>' : '<b>blago</b>'} naginju ${chip(o[a.side], WAY[o[a.side].side])}: ti modeli zadnjih ${a.f.hours} h griješe ${n1(a.err[a.side])} čv, ostali ${n1(a.err[a.side] + a.clear)} čv i više. Takva prednost se u provjeri održala u oko ${String(pct).replace('.', ',')} od 10 slučajeva.`;
+    const N = a.best.filter(k => k === a.side).length, M = a.best.length, few = N < M / 2 ? ` Iza te strane ${N === 1 ? 'stoji samo 1 model' : N < 5 ? `stoje samo ${N} modela` : `stoji ${N} modela`} od ${M}.` : '';
+    return `Mjerenja ${a.clear >= 1 ? '<b>jasno</b>' : '<b>blago</b>'} naginju ${chip(o[a.side], WAY[o[a.side].side])}: ti modeli zadnjih ${a.f.hours} h griješe ${n1(a.err[a.side])} čv, ostali ${n1(a.err[a.side] + a.clear)} čv i više.${few}${a.f.hours >= 5 ? ` Takva prednost se u provjeri održala u oko ${String(pct).replace('.', ',')} od 10 slučajeva.` : ' Usporedba je zasad kratka, uzmi je s rezervom.'}`;
   }
   function card(s, i) {
     const o = s.options, a = s.sum, K = o.length, grp = o.map((_, g) => o.map((_, k) => { const v = s.loss[k].filter((x, j) => a.best[j] === g && x != null); return v.length ? v.reduce((p, x) => p + x, 0) / v.length : null; })), G = o.map((_, g) => g).filter(g => a.best.includes(g)), pk = o[a.pick], nm = near(s.D), M = d.res.models;
     const ex = a.exp.map((v, k) => [v, k]).filter(x => x[0] != null).sort((x, y) => x[0] - y[0]), good = ex.filter(x => x[0] - ex[0][0] < 1).map(x => x[1]), rest = ex.filter(x => x[0] - ex[0][0] >= 1), worst = s.loss.map((r, k) => [Math.max(...r.filter(v => v != null)), k]).filter(x => x[0] > -Infinity && s.loss[x[1]].filter(v => v != null).length >= .6 * M.length).sort((x, y) => x[0] - y[0])[0];
     return `<div class="dcc"><h4>${i + 1}. odluka <small>${escH(s.name0)} → ${escH(s.name1)}</small></h4>
       <div class="dcw">${s.D.atStart ? 'Odluka je <b>već na početku</b>' : `Odluči do <b>${fmtTime(s.D.t)}</b>`}<small>${s.lead > 0 ? `još ${mins(s.lead * 60)}` : 'prošlo'}${nm ? ` · blizu: ${nm}` : ''} · putovi se razmaknu do ${n1(s.gap)} NM</small></div>
-      <div class="dcp" style="--c:${COL[pk.side]}">Prijedlog: <b>${rest.length ? good.map(k => WAY[o[k].side]).join(' ili ') : 'svejedno'}</b><small>očekivani gubitak ${mins(ex[0][0])}${rest.length ? `, a ${rest.map(x => `${WAY[o[x[1]].side]} ${mins(x[0])}`).join(', ')}` : ' na svakoj strani'}${worst ? ` · najmanji rizik: ${WAY[o[worst[1]].side]} (najviše −${mins(worst[0])})` : ''}</small></div>
+      <div class="dcp" style="--c:${COL[pk.side]}">Prijedlog: <b>${rest.length ? good.map(k => WAY[o[k].side]).join(' ili ') : 'svejedno'}</b><small>očekivani gubitak ${mins(ex[0][0])}${rest.length ? `, a ${rest.map(x => `${WAY[o[x[1]].side]} ${mins(x[0])}`).join(', ')}` : ' na svakoj strani'}${rest.length && a.share[a.pick] < Math.max(...a.share) - .2 ? ' · druga strana je vjerojatnija, ali ovdje manje gubiš ako pogriješiš' : ''}${worst ? ` · najmanji rizik: ${WAY[o[worst[1]].side]} (najviše −${mins(worst[0])})` : ''}</small></div>
       <div class="note">${verdict(s)}</div>
-      ${bar(s, a)}<div class="dcl">${a.prior ? 'povjerenje prema dosadašnjoj točnosti modela' : `povjerenje prema mjerenjima s ${a.f.places} postaja`}</div>
+      ${bar(s, a)}<div class="dcl">${a.prior ? 'broj modela iza svake strane, prema njihovoj dosadašnjoj točnosti' : `broj modela iza svake strane; više vrijede oni koji bolje pogađaju ${a.f.places} postaja`}</div>
       ${s.past.length ? `<div class="dct">${[...s.past, s.now].map(q => `<div><small>${fmtTime(q.t, false)}</small>${bar(s, q)}</div>`).join('')}</div>` : ''}
       <h5>Koliko gubiš ako pogriješiš</h5>
       <table class="dbt dcm"><tr><th>Ti odeš</th>${G.map(g => `<th>ako je točno<br>${chip(o[g])}</th>`).join('')}</tr>${o.map((x, k) => `<tr><td>${chip(x)}</td>${G.map(g => `<td class="${grp[g][k] == null ? '' : grp[g][k] < 1.5 ? 'ok' : grp[g][k] >= .5 * s.max && grp[g][k] >= 5 ? 'bad' : ''}">${grp[g][k] == null ? '–' : grp[g][k] < 1.5 ? 'najbrže' : '−' + mins(grp[g][k])}</td>`).join('')}</tr>`).join('')}</table>
@@ -121,5 +129,5 @@ export function initDecision(c) {
     e.querySelector('#dcRun').onclick = () => run(false); e.querySelector('#dcGps').onclick = () => run(true);
     e.querySelectorAll('[data-show]').forEach(b => { b.onclick = () => { const i = +b.dataset.show; if (d.shown === i) { hide(); render(); } else show(i); }; });
   }
-  return { render: async () => { if (d.res && !d.busy) { await c.loadObs(); assess(); } render(); }, run, d, assess, layer, hide };
+  return { render: async () => { if (d.res && !d.busy) { await Promise.all([c.loadObs(), loadPast()]); assess(); } render(); }, run, d, assess, layer, hide };
 }

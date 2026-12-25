@@ -22,7 +22,7 @@ export function initFilling(c) {
     return { stations, models };
   }
   async function look(t = F.clock()) {
-    const p = F.plan; if (!p) return null; const d = await input(t); return analyse({ now: t, start: Math.max(p.start, t), field: p, mark: p.mark, ...d, speed: (a, w) => state.polar.speed(a, w) });
+    const p = F.plan; if (!p) return null; const d = await input(t); return analyse({ now: t, start: Math.max(p.start, t), field: p, mark: p.mark, route: p.route, ...d, speed: (a, w) => state.polar.speed(a, w) });
   }
   // what is due now: the plan a day ahead, the report at −60 min, the confirmation at −30 min; opened later = the newest one that applies
   async function step(loud = true) {
@@ -50,7 +50,7 @@ export function initFilling(c) {
     return `<b>Promjena:</b> ${Math.abs(x.ds) > 3 ? `na startu ${x.ds > 0 ? 'jače' : 'slabije'} za ${r0(Math.abs(x.ds))} čv nego što je najavljeno` : x.dd > 30 ? `smjer se promijenio za ${r0(x.dd)}°` : 'popunjavanje se ne razvija kako je najavljeno'}. ${head(r)}`;
   }
   // the essence, said directly: what comes, when, and what to do
-  function summary(r, due) { const a = advice(r); return `${due === 30 ? verdict30(r) : head(r)}${a ? ` <span class="fla">${a.short}</span>` : ''}`; }
+  function summary(r, due) { const a = advice(r); const q = r.advice && r.advice.hour, e = q && q[q.length - 1]; return `${due === 30 ? verdict30(r) : head(r)}${q ? ` <span class="flv">Start ${N8[i8(q[0].w.d)]} ${r0(q[0].w.s)} čv → ${hm(e.t)} ${N8[i8(e.w.d)]} ${r0(e.w.s)} čv</span>` : ''}${a ? ` <span class="fla">${a.short}</span>` : ''}`; }
   const list = a => a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} i ${a[a.length - 1]}`, name = x => `<b>${escH(x.s.name)}</b>`, kn = x => `${r0(x)} čv`;
   // how the conclusion was reached, step by step, in whole sentences
   function story(r) {
@@ -63,15 +63,33 @@ export function initFilling(c) {
     S.push([`Postaje prema ${to}`, r.rows.length ? `S te strane vjetar treba doći. ${T.join(' ')}` : 'S te strane sada nema nijedne otvorene postaje s mjerenjem, pa se dolazak vjetra ne može potvrditi.']);
     const got = r.at0.s >= (F.plan.h60 && F.plan.h60.kind === 'puni' ? F.plan.h60.thr - .5 : 99), side = r.part && r.part.diff >= 1 ? ` Najviše vjetra bit će u <b>${{ 0: 'sjevernom', 1: 'sjeveroistočnom', 2: 'istočnom', 3: 'jugoistočnom', 4: 'južnom', 5: 'jugozapadnom', 6: 'zapadnom', 7: 'sjeverozapadnom' }[i8(r.part.d)]} dijelu polja</b>, oko ${r.part.diff.toFixed(0)} čv više nego na suprotnoj strani.` : ' Razlike unutar polja manje su od 1 čv, pa nijedan dio nema prednost.';
     S.push(['Zaključak za polje', `${r.kind === 'puni' ? `Vjetar jača ${here.length ? 'na strani s koje dolazi' : 'zasad samo u modelima'}, a na polju ga još nema. Zato očekujem <b>pojačanje s ${r0(r.at0.s)} na ${r.thr}+ čv${r.eta ? ` između ${h5(r.eta.lo)} i ${h5(r.eta.hi)}` : ''}</b>, a u trenutku starta oko ${kn(r.at.s)}.` : r.kind === 'slabi' ? `Očekujem <b>slabljenje</b> s ${r0(r.at0.s)} na oko ${kn(r.at.s)} do starta.` : got ? `Najavljeno pojačanje <b>je stiglo</b>. Daljnje veće jačanje do starta ne vidim: očekujem oko ${kn(r.at.s)}.` : `Ni modeli ni postaje ne pokazuju veću promjenu do starta: <b>očekujem oko ${kn(r.at.s)}</b>.`}${side}`]);
-    const a = advice(r); if (a) S.push([`Polara broda`, a.long]);
+    const a = advice(r); if (a) S.push(['Kurs i mjesto u floti', a.long]);
     return `<h5>Kako sam došao do toga</h5><ol class="fls">${S.map(([h, t]) => `<li><b class="h">${h}</b>${t}</li>`).join('')}</ol>`;
   }
+  // where to be in the first hour: the course by the polar and the side of the fleet
   function advice(r) {
-    const a = r.advice, to = TO[i8(r.from)]; if (!a) return null; const n = escH(F.plan.mark.name || 'prva oznaka'), m = x => x < 1.5 ? 'oko minutu' : `oko ${r0(x)} min`;
-    if (a.beat) { const s = a.side, d = s ? s.left - s.right : 0; return Math.abs(d) >= 1 ? { short: `Kreni ${d > 0 ? 'lijevo' : 'desno'}.`, long: `Prva stranica je uz vjetar. Na <b>${d > 0 ? 'lijevoj' : 'desnoj'} strani</b> očekujem oko ${r0(Math.abs(d))} čv više, pa ta strana ima prednost.` } : { short: 'Po vjetru nijedna strana nema prednost.', long: 'Prva stranica je uz vjetar, a razlika među stranama manja je od 1 čv. Vjetar ovdje ne odlučuje o strani.' }; }
-    if (a.higher) return { short: `Isplati se voziti oko ${a.best.up}° više od kursa.`, long: `<b>Isplati se voziti oko ${a.best.up}° više od kursa</b>, prema ${to}, prvih ${(a.best.part * a.D).toFixed(1).replace('.', ',')} NM. Ondje je jači vjetar, a brod do oznake ${n} dobiva ${m(a.best.gain)}, iako je put duži.` };
-    if (Math.abs(a.best.gain) < 1) return { short: 'Drži kurs; malo više od kursa ne donosi ništa.', long: `Kurs ili 5° više prema ${to} do oznake ${n} je praktički isto, razlika je ispod minute. Zato <b>drži kurs</b>.` };
-    return { short: 'Ne isplati se ići više od kursa.', long: `<b>Ne isplati se ići više od kursa.</b> Jači vjetar je prema ${to}, ali već 5° više produljuje put do oznake ${n} toliko da brod gubi ${m(-a.best.gain)}.${r.kind === 'puni' ? ' Vjetar ionako dolazi prema tebi.' : ''}` };
+    const a = r.advice; if (!a) return null; const n = escH(F.plan.mark.name || 'prva oznaka'), m = x => x < 1.5 ? 'oko minutu' : `oko ${r0(x)} min`, more = Math.abs(a.side) >= .7 ? a.side > 0 ? 'desno' : 'lijevo' : '', turnTo = Math.abs(a.shift) >= 8 ? a.shift > 0 ? 'desno' : 'lijevo' : '', diff = `oko ${Math.abs(a.side).toFixed(1).replace('.', ',')} čv više`;
+    if (a.beat) {
+      if (more && turnTo && more !== turnTo) return { short: `Bez jasne strane: više vjetra je ${more}, a okreće ${turnTo}.`, long: `Prva stranica je uz vjetar. Više vjetra očekujem ${more}, a vjetar okreće ${turnTo} za ${r0(Math.abs(a.shift))}°. To dvoje se ne slaže, zato <b>ostani blizu flote</b> i ne idi u kut.` };
+      const s = more || turnTo; if (!s) return { short: 'Nijedna strana nema prednost: ostani uz flotu.', long: 'Prva stranica je uz vjetar. U prvom satu ne vidim ni razliku u jačini ni okret vjetra, pa odlučuju start i čist vjetar.' };
+      return { short: `Prvi sat budi ${s} od flote.`, long: `Prva stranica je uz vjetar. ${more ? `Na toj strani očekujem ${diff}` : ''}${more && turnTo ? ', a ' : more ? '.' : ''}${turnTo ? `${more ? '' : 'V'}${more ? 'v' : ''}jetar okreće ${turnTo} za ${r0(Math.abs(a.shift))}°` : ''}${turnTo ? '.' : ''} Zato budi <b>${s} od flote</b>, ali ne do kuta.` };
+    }
+    const wind = a.up, cost = a.high && a.high.gain < -.5 ? ` Samo 5° više kroz prvi sat stajalo bi ${m(-a.high.gain)} do oznake ${n}.` : '';
+    if (a.pays) return { short: `Prvi sat vozi oko ${Math.abs(a.best.up)}° ${a.best.up > 0 ? 'više' : 'niže'} od kursa.`, long: `<b>Prvi sat vozi oko ${Math.abs(a.best.up)}° ${a.best.up > 0 ? 'više' : 'niže'} od kursa</b>, ${(a.best.up > 0) === (wind === 'desno') ? 'desno' : 'lijevo'} od ravne crte. Po polari broda do oznake ${n} dobivaš ${m(a.best.gain)}, iako je put duži.` };
+    if (r.kind === 'puni') return { short: `Drži kurs, na ${wind === 'desno' ? 'desnoj' : 'lijevoj'}, privjetrinskoj strani flote.`, long: `<b>Drži kurs i ne penji se.</b>${cost} Novi vjetar dolazi ${wind === 'desno' ? 'zdesna' : 'slijeva'}, pa ga prvi dobiva ${wind === 'desno' ? 'desni' : 'lijevi'} rub flote. <b>To mjesto zauzmi startom</b>, a ne penjanjem nakon starta.` };
+    return { short: 'Drži kurs, čist vjetar vrijedi više od strane.', long: `<b>Drži kurs.</b>${cost} ${more ? `${more === 'desno' ? 'Desno' : 'Lijevo'} od kursa očekujem ${diff}, ali to po polari ne vraća duži put.` : 'Razlika između lijeve i desne strane je premala da bi odlučivala.'}` };
+  }
+  // the centre of the report: the wind on the boat's way at the start and through the first hour, with both sides of the course
+  function hour(r) {
+    const a = r.advice; if (!a) return ''; const H1 = a.hour, top = Math.max(...H1.map(x => Math.max(x.w.s, x.l, x.r)), 8), e = H1[H1.length - 1], tr = a.rise >= 1 ? `jača za oko ${r0(a.rise)} čv` : a.rise <= -1 ? `slabi za oko ${r0(-a.rise)} čv` : 'ostaje podjednak', sh = Math.abs(a.shift) >= 5 ? ` i okreće ${a.shift > 0 ? 'udesno' : 'ulijevo'} za ${r0(Math.abs(a.shift))}°` : ', bez većeg okreta', p = advice(r), got = F.plan.h60 && F.plan.h60.kind === 'puni', why = a.rise <= -1 && (r.kind === 'puni' || got) ? ` Kod starta se vjetar puni, ali ploviš prema oznaci ${escH(F.plan.mark.name || 'prva oznaka')}, gdje ga prognoza daje manje.` : '', best = x => Math.abs(x.r - x.l) < .7 ? '' : x.r > x.l ? 'r' : 'l';
+    return `<div class="flp"><h5>Prvi sat od starta <small>vjetar na tvom putu</small></h5><div class="flg">${H1.map((x, i) => `<div><small>${i ? '+' + r0((x.t - r.start) / M) + ' min' : 'START'}</small><i style="height:${r0(x.w.s / top * 40)}px"></i><b>${r0(x.w.s)} čv</b><svg viewBox="0 0 20 20" style="transform:rotate(${r0(x.w.d + 180)}deg)"><path d="M10 1L16 12H12V19H8V12H4Z"/></svg><small>${r0(x.w.d)}°</small></div>`).join('')}</div>
+      <p>Od starta do ${hm(e.t)} vjetar na tvom putu <b>${tr}</b>${sh}.${why}</p>
+      <table class="dbt flz"><tr><th>1,5 NM od kursa</th>${H1.slice(1).map(x => `<th>+${r0((x.t - r.start) / M)}</th>`).join('')}</tr>${[['l', 'Lijevo'], ['r', 'Desno']].map(([k, t]) => `<tr><td>${t}${(k === 'r') === (a.up === 'desno') ? ' <small>privjetrina</small>' : ' <small>zavjetrina</small>'}</td>${H1.slice(1).map(x => `<td class="${best(x) === k ? 'ok' : ''}">${x[k].toFixed(1).replace('.', ',')}</td>`).join('')}</tr>`).join('')}</table>
+      <div class="flx">${p.long}</div></div>`;
+  }
+  // stations beside the course, in the order the boat passes them
+  function route(r) {
+    if (!r.along.length) return ''; return `<h5>Postaje uz rutu <small>redom kako ih prolaziš</small></h5><table class="dbt flt flr"><tr><th>Postaja</th><th>Prije 1 h → sada</th><th>Kad prolaziš</th></tr>${r.along.slice(0, 9).map(x => `<tr><td><b>${escH(x.s.name)}</b><small>${x.nm < .5 ? 'kod starta' : `${r0(x.nm)} NM od starta`}${x.off / 1.852 >= 1 ? `, ${r0(x.off / 1.852)} NM sa strane` : ''} · ${hm(x.now[0])}</small></td><td>${x.hour ? w1(x.hour) : '–'} → <b>${w1(x.now)}</b></td><td>${x.then ? `<b>${N8[i8(x.then.d)]} ${r0(x.then.s)}</b><small>oko ${h5(x.t)}</small>` : '<small>zaklonjena, ne služi za procjenu</small>'}</td></tr>`).join('')}</table><div class="dcl">Što je postaja dalje od starta, to je procjena nesigurnija.</div>`;
   }
   const spark = s => { const n = F.res.now, P = s.s.s.filter(x => x[0] >= n - 65 * M && x[0] <= n); if (P.length < 2) return ''; const X = t => 3 + (t - n + 65 * M) / (65 * M) * 58, Y = v => 20 - Math.min(30, v) / 30 * 17; return `<svg viewBox="0 0 64 22" width="64" height="22" aria-hidden="true"><path d="M${P.map(x => X(x[0]).toFixed(1) + ' ' + Y(x[1]).toFixed(1)).join('L')}" style="stroke:${COL[s.state]}"/><circle cx="${X(P[P.length - 1][0])}" cy="${Y(P[P.length - 1][1])}" r="2.6" style="fill:${COL[s.state]}"/></svg>`; };
   // expected wind at the race area: measured until now, then the range and the middle of the models with the correction
@@ -105,14 +123,14 @@ export function initFilling(c) {
     const top = `<div class="flh"><b>${escH(p.name)}</b><span>start ${day(p.start)}</span></div>${timeline(p, t)}`;
     if (!r) return `${top}<div class="note">${F.err ? 'Dojava nije uspjela: ' + escH(F.err) : 'Čitam mjerenja i prognozu…'}</div><button class="btn block" id="flStop">Prekini praćenje</button>`;
     if (!r.ok) return `${top}<div class="note">${escH(r.why)}</div><button class="btn block" id="flStop">Prekini praćenje</button>`;
-    const body = due ? `<div class="flm"><small>${due === 30 ? 'Pola sata prije starta' : 'Sat prije starta'} · mjerenja do ${hm(Math.max(...r.use.map(s => s.x[0]), 0) || r.now)}</small>${summary(r, due)}</div>${story(r)}${chart(r)}${evidence(r)}${trust(r)}`
+    const body = due ? `<div class="flm"><small>${due === 30 ? 'Pola sata prije starta' : 'Sat prije starta'} · mjerenja do ${hm(Math.max(...r.use.map(s => s.x[0]), 0) || r.now)}</small>${summary(r, due)}</div>${hour(r)}${story(r)}${evidence(r)}${route(r)}${chart(r)}${trust(r)}`
       : `<div class="flm"><small>Zasad, po prognozi (modela: ${r.at.n})</small>Na startu <b>${r0(r.at.lo)}–${r0(r.at.hi)} čv iz ${FULL[i8(r.at.d)]}</b> (${r0(r.at.d)}°).</div><p>Zato pratim postaje prema <b>${TO[i8(r.from)]}</b>: ${r.rows.length ? r.rows.slice(0, 6).map(x => `${escH(x.s.name)} (${r0(x.s.km / 1.852)} NM)`).join(', ') : 'zasad nijedna otvorena postaja s te strane'}${r.own ? `, a na samom polju ${escH(r.own.name)}` : ''}. Promijeni li se smjer u prognozi, mijenjaju se i postaje.</p><div class="note">Savjet stiže u ${hm(p.start - H)}, potvrda u ${hm(p.start - H / 2)}. Aplikacija tada mora biti otvorena na ekranu.</div>`;
     return `${top}${body}<div class="row flb"><button class="btn" id="flMap">${F.shown ? 'Makni s karte' : 'Pokaži na karti'}</button><button class="btn" id="flStop">Prekini praćenje</button></div>`;
   }
   function render() {
     const e = box(); if (!e) return; e.innerHTML = `<div class="fl"><h3>Savjeti prije starta <small>bez routinga</small></h3>${F.plan ? card() : form()}</div>`;
     const go = e.querySelector('#flGo'), stop = e.querySelector('#flStop'), mp = e.querySelector('#flMap');
-    if (go) go.onclick = () => { const w = e.querySelector('#flWhere').value, t = +new Date(e.querySelector('#flWhen').value), m = course.marks, z = map.getCenter(); if (!(t > Date.now())) return c.toast('Start mora biti u budućnosti', 4000); plan(w === 'course' ? { lat: m[0].lat, lon: m[0].lon, name: m[0].name || 'Start', mark: m[1] ? { lat: m[1].lat, lon: m[1].lon, name: m[1].name } : null, start: t } : { lat: z.lat, lon: z.lng, name: 'Regatno polje', mark: null, start: t }); };
+    if (go) go.onclick = () => { const w = e.querySelector('#flWhere').value, t = +new Date(e.querySelector('#flWhen').value), m = course.marks, z = map.getCenter(); if (!(t > Date.now())) return c.toast('Start mora biti u budućnosti', 4000); plan(w === 'course' ? { lat: m[0].lat, lon: m[0].lon, name: m[0].name || 'Start', mark: m[1] ? { lat: m[1].lat, lon: m[1].lon, name: m[1].name } : null, route: m.map(x => ({ lat: x.lat, lon: x.lon })), start: t } : { lat: z.lat, lon: z.lng, name: 'Regatno polje', mark: null, start: t }); };
     if (stop) stop.onclick = () => { F.plan = F.res = null; hide(); save(); render(); }; if (mp) mp.onclick = () => { if (F.shown) { hide(); render(); } else { F.shown = true; c.closeSheet(); draw(true); } };
   }
   function plan(p, loud = true) { F.plan = p; F.res = null; F.err = ''; save(); render(); return step(loud); }

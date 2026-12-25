@@ -32,12 +32,12 @@
       var buf = await limit(new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(), 90000), n = new DataView(buf).getUint32(0, true), h = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n))), at = 4 + n;
       if (window.ctw) return; busy = true; var c = await caches.open(h.shell);
       for (var f of h.files) { await c.put(f[0], new Response(buf.slice(at, at + f[2]), { headers: { 'Content-Type': f[1] } })); at += f[2]; }
-      // hand over to the new version; an old one that is stuck waiting for its files does not let go by itself → it is signed off
-      var ready = async function (sec) { for (var i = 0; i < sec * 2; i++) { var k = await navigator.serviceWorker.getRegistration(); if (k && k.active && !k.installing && !k.waiting) return true; await new Promise(function (ok) { setTimeout(ok, 500); }); } return false; };
-      var enroll = async function () { var g = await limit(navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }), 15000); await limit(g.update(), 15000).catch(function () { }); return g; };
-      window.stop(); var g = await enroll();
-      if (!(await ready(6))) { await limit(g.unregister(), 5000).catch(function () { }); await enroll().catch(function () { }); await ready(10); }
-      window.ctwBoot('samopopravak'); location.reload();
+      // Hand over to the new version. An old one that waits for its own files does not let go, so then the new one is signed up for
+      // index.html alone – an address where the old one has no say – and the app opens there; the next start is the usual one again.
+      var ready = async function (g, sec) { for (var i = 0; i < sec * 4; i++) { if (g.active && !g.installing && !g.waiting) return true; await new Promise(function (ok) { setTimeout(ok, 250); }); } return false; };
+      var g = await limit(navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }), 15000); await limit(g.update(), 15000).catch(function () { });
+      window.ctwBoot('samopopravak'); if (await ready(g, 5)) return location.reload();
+      g = await limit(navigator.serviceWorker.register('sw.js', { scope: './index.html', updateViaCache: 'none' }), 15000); await ready(g, 15); location.replace('index.html');
     };
     var go = async function () {
       $('stuckR').hidden = true; $('stuckH').textContent = 'Mreža je spora'; $('stuckT').textContent = 'Preuzimam aplikaciju u jednom komadu (do 3 MB) i spremam je na uređaj. Ostavi je otvorenu.';

@@ -94,7 +94,8 @@ export function initRace(A) {
       <div>SOG <b>${b.sog == null ? '–' : b.sog.toFixed(1)}</b> kn · COG <b>${b.cog == null ? '–' : Math.round(b.cog)}°</b> · do cilja <b>${b.dtg.toFixed(0)}</b> NM</div>
       ${p ? `<div>Vjetar po ${modelById(state.modelId).name}: ${Math.round(p.twd)}° ${p.tws.toFixed(0)} kn, TWA ${Math.round(p.twa)}°${p.pct ? ` · <b>${Math.round(p.pct)} %</b> polare` : ''}</div>` : ''}${cmp}
       <button class="btn" data-c>${isSel(e) ? 'Makni iz odabranih' : 'Odaberi brod'}</button>${B && live() && !b.fin && !b.ret ? '<button class="btn primary" data-r>Ruta odavde</button>' : ''}</div>`;
-    const pop = L.popup({ className: 'rshpop', offset: [0, -4] }).setLatLng([b.lat, b.lon]).setContent(h).openOn(map), n = pop.getElement();
+    const sh = document.querySelector('#sheet'), o = sh && !sh.classList.contains('hidden') ? sh.getBoundingClientRect() : null, wide = innerWidth > 700;   // the card never opens under the panel
+    const pop = L.popup({ className: 'rshpop', offset: [0, -4], autoPanPaddingTopLeft: [12, wide ? 70 : 125], autoPanPaddingBottomRight: o ? wide ? [innerWidth - o.left + 12, 90] : [12, innerHeight - o.top + 10] : [wide ? 90 : 12, 100] }).setLatLng([b.lat, b.lon]).setContent(h).openOn(map), n = pop.getElement();
     n.querySelector('[data-c]').onclick = () => { map.closePopup(pop); toggle(e); }; const r = n.querySelector('[data-r]'); if (r) r.onclick = () => { map.closePopup(pop); routeFrom(e); };
   }
   function routeFrom(e) {

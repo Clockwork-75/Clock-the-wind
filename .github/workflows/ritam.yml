@@ -32,7 +32,7 @@ jobs:
             fi
           }
           while [ $(date +%s) -lt $DO ]; do
-            kreni obs.yml 29 9
+            kreni obs.yml 9 9
             kreni munje.yml 10 10
             kreni prognoza.yml 178 30
             sleep 60

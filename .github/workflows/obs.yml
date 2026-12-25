@@ -1,4 +1,4 @@
-# Clock the Wind – live measurements on the Adriatic (DHMZ buoys + coastal stations) every 30 minutes.
+# Clock the Wind – live measurements on the Adriatic (DHMZ buoys + coastal stations) every ~10 minutes (started by ritam.yml).
 # The result (obs.json for the app, history.json = 7 days for scoring the models) is kept on the branch `obs`,
 # which holds only these files; the app reads it from raw.githubusercontent.com.
 name: Mjerenja

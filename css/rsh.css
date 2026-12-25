@@ -1,0 +1,15 @@
+/* Clock the RSH – the race panel and the fleet on the map */
+body { --rsh: #ffd400; }
+.rshboat svg { width: 15px; height: 15px; position: absolute; display: block; }
+.rshboat svg.pick { width: 24px; height: 24px; }
+.leaflet-tooltip.rshname { background: rgba(7,17,31,.82); color: #fff; border: 0; box-shadow: none; padding: 2px 6px; border-radius: 6px; font: 700 11.5px/1.3 -apple-system, system-ui; }
+.leaflet-tooltip.rshname::before { display: none; }
+.rshcard { font: 13px/1.45 -apple-system, system-ui; min-width: 210px; }
+.rshcard > b { font-size: 15px; } .rshcard small { display: block; opacity: .75; }
+.rshcard .btn { margin: 8px 6px 0 0; padding: 7px 10px; }
+.rshpop .leaflet-popup-content-wrapper, .rshpop .leaflet-popup-tip { background: #141d2c; color: #e8eef6; }
+.rtime input[type=range] { flex: 1; min-width: 0; } .rtime .mini { min-width: 40px; min-height: 34px; } .rtime .mini.on { color: #fff; background: rgba(62,199,255,.25); }
+#tab-race td.best { font-weight: 800; color: #fff; } #tab-race .tblwrap { overflow-x: auto; }
+.rchart { position: relative; margin: 4px 0 10px; touch-action: pan-y; } .rchart svg { display: block; } .rchart text { fill: #9aa7b8; font: 10px system-ui; }
+.rlegend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; } .rlegend i, .rtt i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; }
+.rtt { position: absolute; top: 4px; pointer-events: none; background: rgba(7,17,31,.94); border: 1px solid rgba(255,255,255,.15); border-radius: 8px; padding: 6px 8px; font-size: 12px; line-height: 1.45; width: 165px; box-sizing: border-box; }

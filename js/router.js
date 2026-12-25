@@ -19,7 +19,7 @@ export function route({ wind, marine, polar, mask, marks, startTime, opts = {}, 
     prune: 'best',
     // long offshore races (Clock the RSH): the time step follows the length of the leg, sectors no finer than secMin,
     // headings only within headSpan of the mark on long legs
-    long: false, secMin: 0.3, headSpan: 180,
+    long: false, secMin: 0.3, headSpan: 180, waveScale: 1,
     ...opts,
   };
   const tEnd = wind.validUntil || wind.times[wind.times.length - 1];
@@ -80,7 +80,7 @@ export function route({ wind, marine, polar, mask, marks, startTime, opts = {}, 
     if (!o.wavePenalty || !hs) return 1;
     // simple empirical loss: up to ~12% upwind in 2.5 m sea for a 12 m sportboat
     const up = Math.max(0, Math.cos(twa * D2R));
-    return 1 - Math.min(0.2, 0.05 * hs * (0.4 + up));
+    return 1 - Math.min(0.2, 0.05 * hs * (0.4 + up) * o.waveScale);
   }
 
   function runLeg(from, tgt, t0, sign0, prune, pg = [0, 1]) {

@@ -1,10 +1,10 @@
 // Clock the Wind service worker: app shell offline + cache-as-you-go map tiles.
-const SHELL = 'ctw-shell-v84';
+const SHELL = 'ctw-shell-v85';
 const TILES = 'ctw-tiles-v2';   // v2: old cache may hold CARTO "API key required" tiles
 const ASSETS = [
   './', 'index.html', 'css/app.css', 'manifest.webmanifest',
   'js/app.js', 'js/polar.js', 'js/sails.js', 'js/geo.js', 'js/landmask.js', 'js/field.js', 'js/forecast.js',
-  'js/db.js', 'js/layers.js', 'js/courses.js', 'js/router.js', 'js/router.worker.js', 'js/grib.worker.js', 'js/bathy.js', 'js/grib.js', 'js/intro.js', 'js/direct.js', 'js/ensemble.js', 'js/boatdata.js', 'js/gps.js', 'img/clockwork-logo.png',
+  'js/db.js', 'js/layers.js', 'js/courses.js', 'js/router.js', 'js/router.worker.js', 'js/grib.worker.js', 'js/bathy.js', 'js/grib.js', 'js/intro.js', 'js/direct.js', 'js/ensemble.js', 'js/boatdata.js', 'js/gps.js', 'js/region.js', 'js/rsh.js', 'img/clockwork-logo.png',
   'vendor/leaflet/leaflet.js', 'vendor/leaflet/leaflet.css',
   'data/landmask.bin', 'data/coast.json', 'data/world.json', 'data/depth.bin.gz', 'data/polar_melges40.csv',
   'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-512.png',
@@ -22,6 +22,7 @@ self.addEventListener('fetch', e => {
   // forecasts are kept in IndexedDB by the app – never in the cache (each cloud package is ~11 MB; caching every
   // download under its own ?t= address filled the phone's storage and then new forecasts could not be saved)
   if (e.request.method !== 'GET' || isApi(url) || url.includes('/proxy') || /\.ctw(\?|$)|\.grib2?(\?|$)|[?&]t=\d/.test(url)) return;
+  if (new URL(url).pathname.includes('/rsh/')) return;   // Clock the RSH is an app of its own, with its own worker
   if (isTile(url)) {
     e.respondWith(caches.open(TILES).then(async c => {
       const hit = await c.match(url);

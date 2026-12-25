@@ -199,6 +199,7 @@ const fmtTime = (t, withDay = true) => {
 const fmtDate = t => { const p = new Intl.DateTimeFormat('hr-HR', { timeZone: TZ, day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date(t)); const g = k => (p.find(x => x.type === k) || {}).value; return `${g('day')}.${g('month')}.${g('year') !== String(new Date().getFullYear()) ? g('year') + '.' : ''} ${g('hour')}:${g('minute')}`; };
 // model run time, shown in local (Croatian) time like every other time in the app – e.g. the 00z run is "09.11. 01h"
 const fmtRun = t => { const p = new Intl.DateTimeFormat('hr-HR', { timeZone: TZ, day: '2-digit', month: '2-digit', hour: '2-digit', hour12: false }).formatToParts(new Date(t)); const g = k => (p.find(x => x.type === k) || {}).value; return `${g('day')}.${g('month')}. ${g('hour')}h`; };
+const auTime = t => new Intl.DateTimeFormat('hr-HR', { timeZone: 'Australia/Hobart', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(t));
 const raceStart = () => course.start || defaultStart();
 // Model colours on the map: each model in the current forecast gets its own slot from a palette chosen to stand out
 // against the wind colours (no blues/greens) and against each other. Used everywhere (chips, routes, boats, tables).
@@ -518,7 +519,7 @@ function setTime(t, fromSlider = false) {
   const s = state.set; if (!s) return;
   state.time = Math.max(s.times[0], Math.min(s.times[s.times.length - 1], t));
   if (!fromSlider) $('#tlSlider').value = Math.round((state.time - s.times[0]) / STEP);
-  $('#tlTime').textContent = fmtTime(state.time);
+  $('#tlTime').textContent = fmtTime(state.time) + (RSH && TZ !== 'Australia/Hobart' ? ` · ${auTime(state.time)} AEDT` : '');
   const m = modelById(state.modelId);
   const run = state.wind && state.wind.run;
   const st = raceStart(), rel = (state.time - st) / 3600000;
@@ -710,7 +711,7 @@ function setMode(m) {
   drawCourse();
   if (m === 'race') { routeLayer.addTo(map); updateBoats(); setTimeout(() => maybeFillWindow(300), 500); } else { replayPause(); if (boatPopup) map.closePopup(boatPopup); routeLayer.remove(); }
   renderReplayBar();
-  drawTimeline(); updateModePill(); updatePointCard();
+  drawTimeline(); updateModePill(); updatePointCard(); if (raceUi) raceUi.draw();
   const open = $('.tabs [data-tab].on');
   if (open && !$('#sheet').classList.contains('hidden')) {
     if (m === 'forecast' && ['course', 'routing', 'compare'].includes(open.dataset.tab)) { setEditing(false); $('#sheet').classList.add('hidden'); }
@@ -725,14 +726,15 @@ function updateModePill() {
   el.title = race ? 'Regata aktivna – klikni za samo prognozu' : 'Samo prognoza – klikni za regatu (staza, bove, routing)';
   el.classList.toggle('race', race);
 }
+let raceUi = null;   // Clock the RSH: fleet, rankings, comparisons (js/racetab.js)
 function openSheet(tab) {
   cancelAreaPick();   // never leave a half-done "Odaberi na karti" waiting for the second corner
   if (tab !== 'course' && state.editing) setEditing(false);   // adding marks belongs to the course tab
-  if (['course', 'routing', 'compare'].includes(tab) && settings.mode !== 'race') setMode('race');
+  if (['course', 'routing', 'compare', 'race'].includes(tab) && settings.mode !== 'race') setMode('race');
   $('#sheet').classList.remove('hidden');
   $$('.tabs [data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
   $$('.tabbody').forEach(b => b.classList.toggle('on', b.id === 'tab-' + tab));
-  ({ course: renderCourseTab, routing: renderRoutingTab, compare: renderCompareTab, analysis: renderAnalysisTab, data: renderDataTab, settings: renderSettingsTab })[tab]();
+  ({ course: renderCourseTab, routing: renderRoutingTab, compare: renderCompareTab, analysis: renderAnalysisTab, data: renderDataTab, settings: renderSettingsTab, race: () => raceUi && raceUi.render() })[tab]();
 }
 $$('.tabs [data-tab]').forEach(b => b.onclick = () => openSheet(b.dataset.tab));
 // 7.2: closing the panel no longer ends "add marks" – the floating bar on the map stays until "Gotovo"
@@ -1843,6 +1845,8 @@ function renderRoutingTab() {
     drawRoutes(); renderRoutingTab(); toast('Vraćene su rute izračunate od starta');
   };
 }
+// 628 NM offshore: longer steps on the long leg; waves slow a big yacht less than a 12 m one
+const longOpts = b => ({ maxHours: 200, long: true, secMin: 1, headSpan: 110, prune: 'hybrid', sectorDeg: 2, headingStep: 4, waveScale: b && b.loa ? Math.max(0.35, Math.min(1.3, 12 / b.loa)) : 1 });
 async function runRouting(ids, override = {}) {
   if (!ids.length) return toast('Odaberi barem jedan model');
   if ((override.marks || course.marks).length < 2) return toast('Staza nema start i cilj (in-port etapa?) – odaberi etapu sa stazom', 4000);
@@ -1871,7 +1875,7 @@ async function runRouting(ids, override = {}) {
   st.innerHTML = ids.map(id => `<div class="note"><span class="dot" style="background:${mcol(id)}"></span>${modelById(id).name}: <span id="rs-${id.replace(/[^\w-]/g, '_')}">čeka…</span><div class="progress"><div id="rp-${id.replace(/[^\w-]/g, '_')}"></div></div></div>`).join('');
   const key = id => id.replace(/[^\w-]/g, '_');
   const ws = getWorkers();
-  const opts = { efficiency: settings.efficiency / 100, tackPenaltySec: settings.tackPenaltySec, gybePenaltySec: settings.gybePenaltySec, dtMin: settings.dtMin, useCurrents: settings.useCurrents, wavePenalty: settings.wavePenalty, sails: sailSetOf(state.boat) || false, ...(RSH ? { maxHours: 200, prune: settings.rshFine ? 'best' : 'hybrid', sectorDeg: 2, headingStep: 4 } : {}) };
+  const opts = { efficiency: settings.efficiency / 100, tackPenaltySec: settings.tackPenaltySec, gybePenaltySec: settings.gybePenaltySec, dtMin: settings.dtMin, useCurrents: settings.useCurrents, wavePenalty: settings.wavePenalty, sails: sailSetOf(state.boat) || false, ...(RSH ? longOpts(state.boat) : {}) };
   // a live route (from the GPS position) replaces what is on the map: the routes from the start are kept aside once
   if (override.marks) { if (!state.planRoutes && Object.values(state.routes).some(r => r && r.ok && !r.live)) state.planRoutes = { routes: state.routes, selected: state.selected, saved: state.routesSaved }; }
   else state.planRoutes = null;
@@ -2781,6 +2785,7 @@ function renderSettingsTab() {
     <div class="row"><label>Adresa paketa iz oblaka</label></div>
     <div class="row"><input type="text" id="cloudUrl" class="field" style="flex:1" value="${settings.cloudUrl || CLOUD_DEFAULT}"></div>
     <div class="note">Meteomatics račun i GRIB uvoz su u kartici Prognoza. ${RSH ? 'Australski ACCESS-C (1,5 km) nije javno otvoren pa ga nema.' : 'ALADIN-HR (DHMZ) je u paketu iz oblaka.'}</div>
+    ${RSH ? `<h3>Vrijeme</h3><div class="row"><label>Prikaz vremena</label><select id="tzSel"><option value="Europe/Zagreb" ${TZ === 'Europe/Zagreb' ? 'selected' : ''}>hrvatsko</option><option value="Australia/Hobart" ${TZ === 'Australia/Hobart' ? 'selected' : ''}>Sydney / Hobart (AEDT)</option></select></div>` : ''}
     <h3>Aplikacija</h3>
     <div class="row"><label>Animirani Clockwork logo pri pokretanju</label><input type="checkbox" id="introT" ${(() => { try { return store.getItem('ctw.intro') !== 'off'; } catch { return true; } })() ? 'checked' : ''}></div>
     <button id="introPlay" class="btn block">Pokaži animaciju</button>
@@ -2816,6 +2821,7 @@ function renderSettingsTab() {
     } catch (err) { toast('Neispravan polar: ' + err.message, 4000); }
   };
   el.querySelector('#introT').onchange = e => { try { store.setItem('ctw.intro', e.target.checked ? 'on' : 'off'); } catch { /* ignore */ } };
+  const tz = el.querySelector('#tzSel'); if (tz) tz.onchange = () => { TZ = settings.tz = tz.value; saveSettings(); setTime(state.time); renderSettingsTab(); };
   el.querySelector('#introPlay').onclick = () => playIntro({ force: true });
   bindCwDelete(el); if (GPS_UI) bindGpsSettings(el); if (RSH) bindBoatPicker(el, renderSettingsTab);
   el.querySelector('#clearData').onclick = async () => { if (!confirm('Obrisati spremljene prognoze i rute?')) return; await kv.del('forecast:latest'); await kv.del('routes:savedByCourse'); await kv.del('routes:saved'); await kv.del('routes:latest'); state.routes = {}; state.routesSaved = false; drawRoutes(); useSet(null); toast('Obrisano'); };
@@ -3259,6 +3265,12 @@ addEventListener('online', netStatus); addEventListener('offline', netStatus); n
   const one = await kv.get('routes:saved').catch(() => null);
   if (one && one.course && one.routes) { const m = await savedMap(); m[courseKey(one.course)] = one; await kv.set('routes:savedByCourse', m); }
   await kv.del('routes:saved').catch(() => {});
+  if (RSH) try {
+    const { initRace } = await import('./racetab.js');
+    raceUi = initRace({ L, map, state, settings, kv, saveSettings, toast, fmtTime, fmtDur, modelById, mcol, escH, getWorkers, selectBoat, runRouting, setTime, okRoutes, routeAt, boats: () => boats,
+      routeOpts: b => ({ efficiency: settings.efficiency / 100, tackPenaltySec: settings.tackPenaltySec, gybePenaltySec: settings.gybePenaltySec, useCurrents: settings.useCurrents, wavePenalty: settings.wavePenalty, ...longOpts(b) }) });
+    window.ctw.race = raceUi; const fr = $('#fabRace'); if (fr) fr.onclick = () => openSheet('race');
+  } catch (e) { noteErr(e); }
   if (set) useSet(set); else renderChips();
   if (set) await showSavedRoutes();   // routes come back only if you saved them for this regatta
   particleLayer.start();

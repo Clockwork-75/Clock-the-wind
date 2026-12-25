@@ -1,1 +1,6 @@
 __pycache__/
+# Clock the RSH: filled by tools/rsh/assemble.sh at every publication
+/rsh/*
+!/rsh/data/
+/rsh/data/models/
+/rsh/data/latest.json

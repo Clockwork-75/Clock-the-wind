@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 M = sys.argv[1]; t0, t1 = int(sys.argv[2]) / 1000, int(sys.argv[3]) / 1000; S, N, W, E = map(float, sys.argv[4:8]); OUT = sys.argv[8]
 B = 'https://openmeteo.s3.amazonaws.com/data_spatial/'; T0 = time.time()
 log = lambda *a: print(M, f'{time.time() - T0:.0f}s', *a, file=sys.stderr, flush=True)
-fs = fsspec.filesystem('s3', anon=True)
+fs = fsspec.filesystem('s3', anon=True, config_kwargs={'max_pool_connections': 128, 'retries': {'max_attempts': 8}})
 UV = {'wind_u_component_10m': 'U', 'wind_v_component_10m': 'V'}; SD = {'wind_speed_10m': 'ws', 'wind_direction_10m': 'wd'}
 G, P, C, PR = {'wind_gusts_10m': 'gust'}, {'pressure_msl': 'mslp'}, {'cape': 'cape'}, {'precipitation': 'precip'}
 TH = {'temperature_2m': 't2', 'relative_humidity_2m': 'rh'}
@@ -98,7 +98,8 @@ for src, g, want in CFG[M]:
             if not same: a = a[yi][:, xi] * (1 - fy) * (1 - fx) + a[yi + 1][:, xi] * fy * (1 - fx) + a[yi][:, xi + 1] * (1 - fy) * fx + a[yi + 1][:, xi + 1] * fy * fx
             o[name] = a
         return vt, o
-    with ThreadPoolExecutor(16) as ex: res = list(ex.map(lambda v: retry(one, v), vts))
+    with ThreadPoolExecutor(64) as ex: res = list(ex.map(lambda v: retry(one, v), vts))
+    log('pročitano')
     for vt, o in res:
         t = iso(vt); prev = [x for x in allt if x < t]; dh = (t - prev[-1]) / 3600 if prev else 1
         if 'ws' in o and 'wd' in o: a = np.radians(o.pop('wd')); s = o.pop('ws'); o['U'], o['V'] = -s * np.sin(a), -s * np.cos(a)

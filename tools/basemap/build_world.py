@@ -8,7 +8,7 @@ from shapely.geometry import shape, box, Polygon, MultiPolygon
 from shapely.geometry.polygon import orient
 
 SCALE = 10000
-EU = (-12.0, 28.0, 45.0, 62.0)   # w, s, e, n
+EU = tuple(map(float, sys.argv[4].split(','))) if len(sys.argv) > 4 else (-12.0, 28.0, 45.0, 62.0)   # w, s, e, n (4th argument: another box, e.g. Australia for Clock the RSH)
 
 def polys(g):
     if g.is_empty: return []

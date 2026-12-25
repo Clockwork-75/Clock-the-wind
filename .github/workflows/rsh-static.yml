@@ -1,0 +1,18 @@
+# Clock the RSH – static charts (coast, depths) → branch rsh-static; runs only when the builder changes, or on demand
+name: RSH karte
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['tools/diag/rsh_static.sh', 'tools/rsh/build_static.py']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  karte:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash tools/diag/rsh_static.sh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

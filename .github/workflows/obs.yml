@@ -27,10 +27,15 @@ jobs:
           ls -la obsdata
       - name: Plutače i stanice
         run: python3 tools/obs/collect.py obsdata
+      # silent comparison of today's MOJA correction with a candidate (25 Dec 2026 – 1 Jan 2027); never stops the measurements
+      - name: Usporedba pravila
+        continue-on-error: true
+        timeout-minutes: 2
+        run: python3 tools/obs/pravilo.py obsdata
       - name: Spremi na granu obs
         run: |
           cd obsdata
-          rm -rf .git_tmp && mkdir .git_tmp && cp obs.json history.json archive.json verif.json moja_log.json mos.json .git_tmp/ && cd .git_tmp
-          git init -q && git checkout -q -b obs && git add obs.json history.json archive.json verif.json moja_log.json mos.json
+          rm -rf .git_tmp && mkdir .git_tmp && cp obs.json history.json archive.json verif.json moja_log.json mos.json .git_tmp/ && (cp pravilo.json .git_tmp/ 2>/dev/null || true) && cd .git_tmp
+          git init -q && git checkout -q -b obs && git add .
           git -c user.name=ctw-ci -c user.email=ci@users.noreply.github.com commit -qm "mjerenja $(date -u +%FT%TZ)"
           git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" obs

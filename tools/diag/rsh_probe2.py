@@ -1,19 +1,26 @@
-"""Race side: official tracker / KML / notice board / course page, robots + terms; ORC public certificates of Australian boats."""
-import urllib.request, re, json, time
+import urllib.request, re, json, sys, subprocess, io
 UA = {'User-Agent': 'ClockTheRSH-probe/1.0 (non-commercial sailing app)'}
-def g(url, n=None, t=40):
+def g(url, n=None, t=30):
     try:
         with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=t) as r: return r.status, r.read(n) if n else r.read()
     except urllib.error.HTTPError as e: return e.code, e.read()[:200]
     except Exception as e: return None, repr(e)[:200].encode()
-txt = lambda b: re.sub(r'\s+', ' ', re.sub(r'<[^>]+>', ' ', re.sub(r'(?s)<(script|style).*?</\1>', ' ', b.decode('utf8', 'replace'))))
+def main(b):
+    h = b.decode('utf8', 'replace'); i = h.find('<main'); h = h[i:h.find('</main>')] if i > 0 else h
+    return re.sub(r'\s+', ' ', re.sub(r'<[^>]+>', ' ', re.sub(r'(?s)<(script|style).*?</\1>', ' ', h)))
 R = 'https://www.rolexsydneyhobart.com'
-print('== robots', g(R + '/robots.txt'))
-for p in ('/race/2026/tracker/', '/race/2026/tracker/faq', '/tracker'):
-    st, b = g(R + p); h = b.decode('utf8', 'replace'); print('==', p, st, len(b)); print(txt(b)[:1800])
-    print('  links', sorted(set(re.findall(r'(?:src|href)="([^"]*(?:track|kml|yb|map|json)[^"]*)"', h)))[:30]); print('  iframes', re.findall(r'<iframe[^>]+>', h)[:5]); print('  data', re.findall(r'data-[a-z-]*(?:url|src|feed|key)[a-z-]*="[^"]+"', h)[:10])
-for p in ('/about-the-race/course/', '/competitor-hub/official-notice-board/', '/terms-and-conditions/', '/terms/', '/race/2026/yachts/', '/standings/', '/race/2026/standings/'):
-    st, b = g(R + p); h = b.decode('utf8', 'replace'); print('==', p, st, len(b)); print(txt(b)[:1500])
-    if 'notice' in p: print('  pdf', re.findall(r'href="([^"]+\.pdf[^"]*)"[^>]*>([^<]*)', h)[:40])
-    if 'yachts' in p: print('  yachts', len(set(re.findall(r'/race/2026/yachts/([a-z0-9-]+)/', h))), sorted(set(re.findall(r'/race/2026/yachts/([a-z0-9-]+)/', h)))[:130])
-    if 'terms' in p: i = txt(b).lower().find('reproduc'); print('  ...', txt(b)[max(0, i - 600):i + 900])
+st, b = g(R + '/race/2026/tracker/'); h = b.decode('utf8', 'replace')
+print('== tracker main:', main(b)[:900]); i = h.find('<main'); print(h[i:i + 2500])
+S = sorted(set(re.findall(r'(?:src|component-url|renderer-url|href)="([^"]+\.js[^"]*)"', h))); print('scripts', S)
+print('props', [p[:600] for p in re.findall(r'props="([^"]+)"', h)][:5])
+seen = set()
+for s in S:
+    u = s if s.startswith('http') else R + s
+    st, j = g(u); t = j.decode('utf8', 'replace'); 
+    hits = set(re.findall(r'https?://[^\s"\'`<>\\)]+', t)) | set(x for x in re.findall(r'["\'`](/[a-zA-Z0-9_./${}-]*(?:track|kml|json|api|position|data)[a-zA-Z0-9_./${}?=&-]*)["\'`]', t))
+    hits = [x for x in hits if not re.search(r'w3\.org|reactjs|github|mozilla|google|facebook', x)]
+    print('--', u[-70:], len(t), hits[:25])
+    for q in set(re.findall(r'["\'`]\.?/?([A-Za-z0-9_.-]*(?:rack|ap)[A-Za-z0-9_.-]*\.js)["\'`]', t)): print('     import', q)
+print('== FAQ', main(g(R + '/race/2026/tracker/faq')[1])[:5000])
+print('== course', main(g(R + '/about-the-race/course/')[1])[:3000])
+st, b = g(R + '/race/2026/yachts/min-river-dh/'); print('== yacht', main(b)[:1500])

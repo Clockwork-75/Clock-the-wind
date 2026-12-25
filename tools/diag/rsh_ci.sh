@@ -1,4 +1,5 @@
 #!/bin/bash
-# one CI entry for the Clock the RSH checks (CHECK: rsh in clockw-check.yml); edit freely on the branch
-for k in "" 2 3; do timeout 280 python3 tools/diag/rsh_probe$k.py >/tmp/p$k.txt 2>&1 & done; wait; for k in "" 2 3; do echo "### $k"; cat /tmp/p$k.txt; done
-mkdir -p shots
+# Clock the RSH source checks, all at once, each with its own time limit
+cd "$(dirname "$0")"; L=(rsh_probe[0-9]*.py)
+for f in "${L[@]}"; do timeout 100 python3 -u $f >/tmp/$f.txt 2>&1 & done; wait
+for f in "${L[@]}"; do echo "### $f"; cat /tmp/$f.txt; done

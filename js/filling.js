@@ -8,7 +8,7 @@ export const toVec = (s, d) => [-s * Math.sin(d * R), -s * Math.cos(d * R)], spd
 const sorted = a => a.slice().sort((x, y) => x - y), q = (a, p) => { const s = sorted(a), i = (s.length - 1) * p, k = Math.floor(i); return s[k] + ((s[k + 1] ?? s[k]) - s[k]) * (i - k); }, mean = a => a.reduce((x, y) => x + y, 0) / a.length;
 const add = (a, b, f = 1) => [a[0] + b[0] * f, a[1] + b[1] * f];
 // measured at the time t (ms): the nearest reading within tol, never one from the future
-export function reading(s, t, tol = 40 * 60000) { let b = null; for (const x of s.s) if (x[0] <= t && t - x[0] <= tol && (!b || x[0] > b[0])) b = x; return b; }
+export function reading(s, t, tol = 60 * 60000) { let b = null; for (const x of s.s) if (x[0] <= t && t - x[0] <= tol && (!b || x[0] > b[0])) b = x; return b; }
 // A station behind a hill or in a bay says little about the wind at sea: compared with the models over the last 12 h it must show at least 60 % of their wind
 export function exposed(s, models, t) {
   if (s.kind === 'buoy') return true; const o = [], m = [];

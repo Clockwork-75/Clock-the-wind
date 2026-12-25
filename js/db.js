@@ -1,8 +1,9 @@
 // Minimal IndexedDB key/value store (forecasts, routes, settings that are too big for localStorage)
+import { DB_NAME } from './region.js';
 let dbp;
 function db() {
   if (!dbp) dbp = new Promise((res, rej) => {
-    const r = indexedDB.open('clock-the-wind', 1);
+    const r = indexedDB.open(DB_NAME, 1);
     r.onupgradeneeded = () => r.result.createObjectStore('kv');
     r.onsuccess = () => res(r.result);
     r.onerror = () => rej(r.error);

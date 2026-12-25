@@ -1,6 +1,8 @@
 // Regattas with stages. Names and organisers checked against public sources (JK Labud sailing instructions,
 // JK Tijat / sail-world reports). Mark positions are approximate unless noted – always drag them to the
 // official positions from the current sailing instructions. Every name can be edited in the app.
+import { RSH } from './region.js';
+import { REGATTAS as RSH_REGATTAS, PLACES as RSH_PLACES } from './rsh.js';
 export const REGATTAS = [
   {
     id: 'viska', name: 'Viška regata', org: 'JK Labud, Split',
@@ -51,6 +53,8 @@ export const REGATTAS = [
   },
 ];
 
+if (RSH) REGATTAS.splice(0, REGATTAS.length, ...RSH_REGATTAS);
+
 // backwards compatible flat list (one entry per routable stage)
 export const PRESETS = REGATTAS.flatMap(r => r.stages.filter(s => !s.inport).map((s, i) => ({
   id: r.stages.length > 1 ? `${r.id}#${r.stages.indexOf(s)}` : r.id,
@@ -78,3 +82,4 @@ export const PLACES = [
   { name: 'Dugi otok', lat: 44.0, lon: 15.05, z: 9 }, { name: 'Kornati', lat: 43.82, lon: 15.3, z: 9 },
   { name: 'Poreč', lat: 45.23, lon: 13.6, z: 8 }, { name: 'Umag', lat: 45.43, lon: 13.52, z: 9 },
 ];
+if (RSH) PLACES.splice(0, PLACES.length, ...RSH_PLACES);

@@ -1,0 +1,19 @@
+# Clock the Wind – builds the names on the chart from OpenStreetMap (tools/build_names.py) and puts them on the same work branch; runs only when the builder changes.
+name: Nazivi
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['tools/build_names.py']
+concurrency: { group: nazivi, cancel-in-progress: true }
+permissions:
+  contents: write
+jobs:
+  nazivi:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install --quiet numpy && python3 -u tools/build_names.py
+      - run: |
+          git add -A data
+          git -c user.name=ctw-ci -c user.email=ci@users.noreply.github.com commit -qm "nazivi: podaci iz OpenStreetMapa" && git push -q origin HEAD || echo bez promjene

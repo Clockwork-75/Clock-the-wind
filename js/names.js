@@ -28,7 +28,7 @@ function minZoom(k, km, x) {
 }
 export async function loadNames() {
   const j = await (await fetch('data/names.json')).json();
-  const N = j.p.map(([k, name, lat, lon, km, x]) => { const kind = j.kinds[k]; return { k: kind, name, lat, lon, km, x, z: minZoom(kind, km, x), o: STYLE[kind][2] }; });
+  const N = j.p.filter(p => !/^(nacionalni park|park prirode)/i.test(p[1])).map(([k, name, lat, lon, km, x]) => { const kind = j.kinds[k]; return { k: kind, name, lat, lon, km, x, z: minZoom(kind, km, x), o: STYLE[kind][2] }; });
   return N.sort((a, b) => a.o - b.o || a.z - b.z || b.km - a.km || (+b.x || 0) - (+a.x || 0));
 }
 const dot = (c, x, y, r, fill, line) => { c.beginPath(); c.arc(x, y, r, 0, 7); c.fillStyle = fill; c.fill(); if (line) { c.strokeStyle = line; c.lineWidth = 1.2; c.stroke(); } };

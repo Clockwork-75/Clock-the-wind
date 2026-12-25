@@ -1,6 +1,8 @@
 // Direct, on-demand download of official open-data GRIBs (no API limits). Nothing runs in the background.
 // ECMWF and NOAA publish their open data on AWS with CORS + byte ranges, so iPhone/iPad/Safari fetch only the wind
 // messages straight from the producer. DWD has no CORS: those models need the Mac app (its local proxy).
+import { RSH } from './region.js';
+import { MODEL_INFO } from './rsh.js';
 import { decodeGrib, cropMsg, gribToField } from './grib.js';
 import { registerModel, fetchOpenMeteoMarine, gridFor, MARINE_STEP, downloadForecast } from './forecast.js';
 
@@ -359,6 +361,7 @@ export const CLOUD_MODELS = [
   { id: 'dir_ecmwf', name: 'ECMWF', res: '0.25° · ECMWF', note: 'cijeli Mediteran, do 15 dana' },
   { id: 'dir_gfs', name: 'GFS', res: '0.25° · NOAA', note: 'cijeli Mediteran, do 15 dana' },
 ];
+if (RSH) CLOUD_MODELS.splice(0, CLOUD_MODELS.length, ...MODEL_INFO);
 CLOUD_MODELS.filter(m => m.color).forEach(registerModel);
 const cloudBase = cloudUrl => { const onPages = /github\.io$/.test(location.hostname); return onPages ? new URL('data/', location.href.replace(/[^/]*$/, '')).href : (cloudUrl || CLOUD_DEFAULT).replace(/[^/]*$/, ''); };
 async function fetchGz(url, native) {
@@ -390,7 +393,7 @@ export async function fetchCloudModels(cloudUrl, ids, native, progress = () => {
   return set;
 }
 
-export const CLOUD_DEFAULT = 'https://clockwork-75.github.io/Clock-the-wind/data/latest.ctw';
+export const CLOUD_DEFAULT = 'https://clockwork-75.github.io/Clock-the-wind/' + (RSH ? 'rsh/' : '') + 'data/latest.ctw';
 export async function fetchCloudPackage(cloudUrl, native, progress = () => {}) {
   const onPages = /github\.io$/.test(location.hostname);
   const url = onPages ? new URL('data/latest.ctw', location.href.replace(/[^/]*$/, '')).href : (cloudUrl || CLOUD_DEFAULT);

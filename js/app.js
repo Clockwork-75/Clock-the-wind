@@ -14,11 +14,13 @@ import { kv } from './db.js';
 import { playIntro } from './intro.js';
 import { buildClockW, clockwWindow, isClockW, clockwMeta, isDerived } from './ensemble.js';
 import { Gps, GPS } from './gps.js';
+import { RSH, store, TILE_CACHE } from './region.js';
+import * as RH from './rsh.js';
 playIntro();
 
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
-const TZ = 'Europe/Zagreb';
+let TZ = 'Europe/Zagreb';   // Clock the RSH can switch to Hobart time
 const DAYS = ['ned', 'pon', 'uto', 'sri', 'čet', 'pet', 'sub'];
 
 // ---------------- persistent settings ----------------
@@ -27,29 +29,31 @@ const DEFAULTS = {
   quality: 'standard', dlModels: MODELS.filter(m => m.def).map(m => m.id), basemap: 'nautical', seamarks: false,
   colorOverLand: false, opacity: 0.85, arrows: 'arrows', particles: true, showNumbers: false, layer: 'wind', particleDensity: 1,
   colors: true, hiRes: true, fcDays: 15, draft: 2.6, depthMargin: 1.4, avoidShallow: true, boatId: 'melges40', mmUser: '', mmPass: '',
+  ...(RSH ? { boatId: 'bCAY007', mode: 'race', dtMin: 20, ovFleet: true, ovObs: true, tz: 'Europe/Zagreb' } : {}),
 };
-const settings = Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem('ctw.settings') || '{}'));
-if (settings.basemap === 'offline' && !localStorage.getItem('ctw.v2')) { settings.basemap = 'nautical'; localStorage.setItem('ctw.v2', '1'); }
-if (!localStorage.getItem('ctw.v22days')) { if (!settings.fcDays || settings.fcDays <= 3) settings.fcDays = 15; localStorage.setItem('ctw.v22days', '1'); localStorage.setItem('ctw.settings', JSON.stringify(settings)); }
+const settings = Object.assign({}, DEFAULTS, JSON.parse(store.getItem('ctw.settings') || '{}'));
+if (settings.basemap === 'offline' && !store.getItem('ctw.v2')) { settings.basemap = 'nautical'; store.setItem('ctw.v2', '1'); }
+if (!store.getItem('ctw.v22days')) { if (!settings.fcDays || settings.fcDays <= 3) settings.fcDays = 15; store.setItem('ctw.v22days', '1'); store.setItem('ctw.settings', JSON.stringify(settings)); }
 // 7.4: C-LAEF 1 km is new in the cloud – whoever picked the cloud models by hand gets it too (once; untick it to drop it)
-if (Array.isArray(settings.cloudModels) && !localStorage.getItem('ctw.v74claef')) { if (!settings.cloudModels.includes('dir_claef')) settings.cloudModels.push('dir_claef'); localStorage.setItem('ctw.v74claef', '1'); localStorage.setItem('ctw.settings', JSON.stringify(settings)); }
-const saveSettings = () => localStorage.setItem('ctw.settings', JSON.stringify(settings));
+if (Array.isArray(settings.cloudModels) && !store.getItem('ctw.v74claef')) { if (!settings.cloudModels.includes('dir_claef')) settings.cloudModels.push('dir_claef'); store.setItem('ctw.v74claef', '1'); store.setItem('ctw.settings', JSON.stringify(settings)); }
+if (RSH && settings.tz) TZ = settings.tz;
+const saveSettings = () => store.setItem('ctw.settings', JSON.stringify(settings));
 // v0.6: lighter defaults for Open-Meteo (free daily quota)
-if (!localStorage.getItem('ctw.v6')) {
+if (!store.getItem('ctw.v6')) {
   settings.quality = 'standard';
   settings.dlModels = settings.dlModels.filter(id => id !== 'gfs_seamless');
-  localStorage.setItem('ctw.v6', '1'); localStorage.setItem('ctw.settings', JSON.stringify(settings));
+  store.setItem('ctw.v6', '1'); store.setItem('ctw.settings', JSON.stringify(settings));
 }
-let course = JSON.parse(localStorage.getItem('ctw.course') || 'null') || { regattaId: 'viska', stage: 0, name: 'Viška regata', marks: REGATTAS[0].stages[0].marks.map(m => ({ ...m })), start: null };
+let course = JSON.parse(store.getItem('ctw.course') || 'null') || { regattaId: REGATTAS[0].id, stage: 0, name: REGATTAS[0].name, marks: REGATTAS[0].stages[0].marks.map(m => ({ ...m })), start: null };
 // v0.10: regattas with stages and official names – migrate older saved courses to the new data
-if (!localStorage.getItem('ctw.v10course')) {
+if (!store.getItem('ctw.v10course')) {
   const old = { viski: ['viska', 0], jabuka: ['jabuka', 0], mrdujska: ['mrdujska', 0], susac: ['susac', 0], fiumanka: ['fiumanka', 0], 'rovinj-pula': ['rovinj-pula', 0] }[course.preset];
   if (old) { const r = REGATTAS.find(x => x.id === old[0]); Object.assign(course, { regattaId: r.id, stage: old[1], name: r.name, marks: r.stages[old[1]].marks.map(m => ({ ...m })) }); }
   if (!course.name) course.name = 'Moja regata';
   delete course.preset;
-  localStorage.setItem('ctw.course', JSON.stringify(course)); localStorage.setItem('ctw.v10course', '1');
+  store.setItem('ctw.course', JSON.stringify(course)); store.setItem('ctw.v10course', '1');
 }
-const saveCourse = () => { localStorage.setItem('ctw.course', JSON.stringify(course)); markStale(); };
+const saveCourse = () => { store.setItem('ctw.course', JSON.stringify(course)); markStale(); };
 // remove calculated routes (map, replay, saved copy)
 // Saved routes are kept per regatta/stage (or per own course): { key: { routes, course, savedAt } }.
 // They appear whenever that regatta is open, until you delete them; nothing is saved without "Spremi rute".
@@ -115,8 +119,8 @@ const state = {
 const minDepth = () => settings.avoidShallow ? settings.draft + settings.depthMargin : 0.05;
 
 // ---------------- map ----------------
-const map = L.map('map', { zoomControl: false, attributionControl: true, worldCopyJump: false, minZoom: 5, maxZoom: 17, zoomSnap: 0.25, wheelPxPerZoomLevel: 90 })
-  .setView([43.25, 16.1], 9);
+const map = L.map('map', { zoomControl: false, attributionControl: true, worldCopyJump: false, minZoom: RSH ? 4 : 5, maxZoom: 17, zoomSnap: 0.25, wheelPxPerZoomLevel: 90 })
+  .setView(RSH ? [-38.6, 150] : [43.25, 16.1], RSH ? 5.5 : 9);
 const TILE_SETS = {
   dark: { url: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', labels: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}', attr: '© Esri, HERE, Garmin, © OpenStreetMap', maxNative: 16 },
   light: { url: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}', labels: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}', attr: '© Esri, HERE, Garmin, © OpenStreetMap', maxNative: 16 },
@@ -138,7 +142,7 @@ function applyBasemap() {
     add(L.tileLayer.wms(EMODNET, { layers: 'emodnet:contours', format: 'image/png', transparent: true, pane: 'labels', maxZoom: 17 }));
     add(L.tileLayer.wms(EMODNET, { layers: 'coastlines', styles: '', format: 'image/png', transparent: true, pane: 'labels', maxZoom: 17 }));
   } else {
-    map.attributionControl.addAttribution('Dubine © EMODnet Bathymetry · Obala © GSHHG/OSM');
+    map.attributionControl.addAttribution(RSH ? 'Dubine © Geoscience Australia · Obala © OpenStreetMap · Mjerenja © Bureau of Meteorology · Modeli: Open-Meteo · Utrka: CYCA' : 'Dubine © EMODnet Bathymetry · Obala © GSHHG/OSM');
   }
   if (settings.seamarks) add(L.tileLayer('https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png', { pane: 'labels', maxZoom: 18, attribution: '© OpenSeaMap' }));
   document.body.dataset.basemap = state.basemap;
@@ -207,6 +211,7 @@ const MODEL_COLORS = {
   aladin: '#ff3d00', claef: '#c6ff00', arpege: '#ff80ab', moja: '#b388ff',
   'mm:mix': '#ff6e40', 'mm:ecmwf-ifs': '#7c4dff', 'mm:mm-swiss1k': '#f8bbd0',
 };
+if (RSH) RH.MODEL_INFO.forEach(m => { MODEL_COLORS[m.id.replace(/^dir_/, '')] = m.color; });
 const CLOCKW_COLORS = ['#18ffff', '#64ffda', '#00b8d4', '#b2ff59', '#40c4ff', '#a7ffeb'];   // ClockW1, ClockW2, … (turquoise family)
 const EXTRA_COLORS = ['#ff6e40', '#7c4dff', '#f8bbd0', '#ffab40', '#b71c1c', '#ce93d8'];   // imported GRIB files
 function mcol(id) {
@@ -258,7 +263,19 @@ const BOAT_GROUPS = [
   { id: 'farabut', name: 'Farabut', type: 'Akilaria 9.50', draft: 2.4 },
 ];
 let boats = [];
+// Clock the RSH: every yacht of the race with the polar of her public ORC certificate, of her class, or a scaled sister
+const KEY_BOATS = ['bCAY007', 'bSYD1000', 'bAUS100', 'bAUS1001', 'bITA70', 'bAUT1', 'bAUS72', 'b52566', 'bAUS10', 'bAUS98888'];
+async function loadFleet() {
+  const user = ((await kv.get('boats').catch(() => null)) || []).filter(b => !b.builtin);
+  const j = await fetch('data/fleet.json').then(r => r.json());
+  state.fleet = j.boats;
+  const K = { o: 'certifikat broda', k: 'polar klase', p: 'procjena' };
+  boats = [...j.boats.map(b => ({ ...b, type: b.design, kind: 'orc', src: j.polars[b.polar], sails: 'none', builtin: true, pkTxt: K[b.pk] })), ...user];
+  if (settings.eff_ == null) { settings.eff_ = 1; settings.efficiency = 95; }
+  selectBoat(settings.boatId, true);
+}
 async function loadBoats() {
+  if (RSH) return loadFleet();
   const user = ((await kv.get('boats').catch(() => null)) || []).filter(b => !b.builtin);
   const csv = await fetch('data/polar_melges40.csv').then(r => r.ok ? r.text() : null).catch(() => null);
   boats = [
@@ -284,13 +301,19 @@ function selectBoat(id, boot = false) {
   // each boat keeps its own draft (Clockwork / LeeLoo); the land/shallow mask follows the chosen boat
   const key = b.group || b.id;
   settings.boatDrafts = settings.boatDrafts || {};
-  if (settings.boatDrafts[key] == null) settings.boatDrafts[key] = (boatGroup(b) || {}).draft || settings.draft;   // a boat's own draft (Fugu 1.9 m), changeable in Routing
+  if (settings.boatDrafts[key] == null) settings.boatDrafts[key] = (boatGroup(b) || b).draft || settings.draft;   // a boat's own draft (Fugu 1.9 m), changeable in Routing
   const draftChanged = Math.abs(settings.boatDrafts[key] - settings.draft) > 1e-6;
   settings.draft = settings.boatDrafts[key];
   saveSettings();
   state.boat = b; state.polar = new Polar(b.src, b.name);
   if (draftChanged && !boot) rebuildMask();
   if (prev && prev.id !== b.id) markStale();
+  if (RSH && !boot) followLine(b);
+}
+// each yacht starts from her own line (1–4) and rounds that line's marks
+function followLine(b) {
+  const r = REGATTAS[0], i = (b.line || 0) - 1; if (course.regattaId !== r.id || i < 0 || (course.stage || 0) === i) return;
+  course.stage = i; course.marks = r.stages[i].marks.map(m => ({ ...m })); saveCourse(); drawCourse(); updateModePill();
 }
 async function saveBoats() { await kv.set('boats', boats.filter(b => !b.builtin)); }
 const sailSetOf = b => b && SAIL_SETS[b.sails] ? b.sails : null;
@@ -822,7 +845,7 @@ function renderCourseTab() {
 }
 function courseLength() { let d = 0; for (let i = 1; i < course.marks.length; i++) d += distNm(course.marks[i - 1].lat, course.marks[i - 1].lon, course.marks[i].lat, course.marks[i].lon); return d; }
 function zoomCourse() { if (!course.marks.length) return; map.fitBounds(L.latLngBounds(course.marks.map(m => [m.lat, m.lon])).pad(0.35)); }
-function defaultStart() { return Math.ceil(Date.now() / 3600000) * 3600000 + 3600000; }
+function defaultStart() { const rg = REGATTAS.find(x => x.id === course.regattaId); if (rg && rg.start) return rg.start; return Math.ceil(Date.now() / 3600000) * 3600000 + 3600000; }
 
 // ---------------- pick forecast area: two taps on opposite corners ----------------
 let pick = null;
@@ -1077,7 +1100,8 @@ function viewBBox(k = 0.525) {
   const r = v => Math.round(v * 1000) / 1000;
   return { s: r(Math.max(-85, c.lat - hlat)), n: r(Math.min(85, c.lat + hlat)), w: r(c.lng - hlon), e: r(c.lng + hlon) };
 }
-const ADRIATIC = { s: 41.8, n: 45.9, w: 12.2, e: 19.8 };
+const ADRIATIC = RSH ? RH.BBOX : { s: 41.8, n: 45.9, w: 12.2, e: 19.8 };
+const SEA_NAME = RSH ? 'Sydney – Hobart' : 'Jadran', SEA_ALL = RSH ? 'Cijelo područje utrke' : 'Cijeli Jadran';
 const union = (a, b) => ({ s: Math.min(a.s, b.s), n: Math.max(a.n, b.n), w: Math.min(a.w, b.w), e: Math.max(a.e, b.e) });
 const areaSel = () => settings.areaSel === 'custom' && settings.customBBox ? 'custom' : settings.areaSel === 'adriatic' ? 'adriatic' : 'view';
 // forecast: what you see (default) / your rectangle / Adriatic. Race: the same, always including the whole course.
@@ -1188,11 +1212,11 @@ async function fetchLong(set, area, t0, t1, allowGrib, progress) {
 }
 function areaNote() {
   const bb = dlArea(), a = areaSel();
-  return `${a === 'view' ? '<b>Cijeli prozor karte</b> – preuzima se točno ono što vidiš kad stisneš Preuzmi' : a === 'custom' ? '<b>Tvoje područje</b> (narančasti okvir)' : '<b>Cijeli Jadran</b>'}${fcMode() ? '' : ' + cijela staza'}<br>${bb.s.toFixed(2)}–${bb.n.toFixed(2)}°N · ${bb.w.toFixed(2)}–${bb.e.toFixed(2)}°E`
-    + (settings.source === 'cloud' && (bb.s < ADRIATIC.s - 0.3 || bb.n > ADRIATIC.n + 0.3 || bb.w < ADRIATIC.w - 0.3 || bb.e > ADRIATIC.e + 0.3) ? '<div class="note warn">Paket iz oblaka pokriva samo Jadran – za ovo područje odaberi „GRIB izravno“ ili „Open-Meteo“.</div>' : '');
+  return `${a === 'view' ? '<b>Cijeli prozor karte</b> – preuzima se točno ono što vidiš kad stisneš Preuzmi' : a === 'custom' ? '<b>Tvoje područje</b> (narančasti okvir)' : `<b>${SEA_ALL}</b>`}${fcMode() ? '' : ' + cijela staza'}<br>${bb.s.toFixed(2)}–${bb.n.toFixed(2)}°N · ${bb.w.toFixed(2)}–${bb.e.toFixed(2)}°E`
+    + (settings.source === 'cloud' && (bb.s < ADRIATIC.s - 0.3 || bb.n > ADRIATIC.n + 0.3 || bb.w < ADRIATIC.w - 0.3 || bb.e > ADRIATIC.e + 0.3) ? '<div class="note warn">Paket iz oblaka pokriva samo '+SEA_NAME+' – za ovo područje odaberi „GRIB izravno“ ili „Open-Meteo“.</div>' : '');
 }
 const AREA_UI = () => `<div class="row"><label>Područje</label></div>
-    <div class="seg"><button data-area="view" class="${areaSel() === 'view' ? 'on' : ''}">⛶ Cijeli prozor</button><button data-area="custom" class="${areaSel() === 'custom' ? 'on' : ''}">✎ Odaberi na karti</button><button data-area="adriatic" class="${areaSel() === 'adriatic' ? 'on' : ''}">Cijeli Jadran</button></div>
+    <div class="seg"><button data-area="view" class="${areaSel() === 'view' ? 'on' : ''}">⛶ Cijeli prozor</button><button data-area="custom" class="${areaSel() === 'custom' ? 'on' : ''}">✎ Odaberi na karti</button><button data-area="adriatic" class="${areaSel() === 'adriatic' ? 'on' : ''}">${SEA_ALL}</button></div>
     <div class="note" id="areaNote">${areaNote()}</div>`;
 function renderDataTab() {
   const el = $('#tab-data');
@@ -1216,7 +1240,7 @@ function renderDataTab() {
     <h3>Što preuzimam</h3>
     <div class="seg"><button data-mode="forecast" class="${fcMode() ? 'on' : ''}">🌬 Samo prognoza</button><button data-mode="race" class="${fcMode() ? '' : 'on'}">⛵ Za regatu</button></div>
     ${fcMode() ? `
-    <div class="note">Prognoza za <b>područje koje trenutno vidiš na karti</b>, od sada unaprijed, bez staze i routinga. Pomakni ili zumiraj kartu na željeno područje (npr. cijeli srednji Jadran), pa preuzmi.</div>
+    <div class="note">Prognoza za <b>područje koje trenutno vidiš na karti</b>, od sada unaprijed, bez staze i routinga. Pomakni ili zumiraj kartu na željeno područje ${RSH ? '' : '(npr. cijeli srednji Jadran)'}, pa preuzmi.</div>
 ${AREA_UI()}
     <div class="row"><label>Dana unaprijed</label><select id="fcDays">${[[15, '15 – do kraja prognoze'], [10, '10'], [7, '7'], [5, '5'], [3, '3 – štedi mobilne podatke']].map(([v, l]) => `<option value="${v}" ${fcDays() === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
     <div class="note">Prva 3 dana stižu u punoj rezoluciji za sve modele. Zatim se u pozadini dopuni ostatak (do 15 dana) za modele koji idu toliko daleko – ECMWF i GFS 15 dana, UKMO ~6, ICON-EU 5, ARPEGE 4 – svakih 3 h, svega nekoliko MB. Visoko-rezolucijski modeli (ICON-2I, ICON-D2, HARMONIE) pokrivaju 2–3 dana. Iza 5 dana prognoza je <b>trend</b> (na vremenskoj crti iscrtkano).</div>` : `
@@ -1239,13 +1263,14 @@ ${AREA_UI()}
     <h3>Izvor podataka</h3>
     <div class="seg"><button data-src="direct" class="${direct ? 'on' : ''}">📥 GRIB izravno</button><button data-src="cloud" class="${cloud ? 'on' : ''}">☁️ Paket iz oblaka</button><button data-src="openmeteo" class="${!direct && !cloud ? 'on' : ''}">📡 Open-Meteo</button></div>
     <div class="note">${direct ? `Originalne GRIB datoteke izravno od službenih meteoroloških centara (ECMWF, NOAA${state.native ? ', DWD' : ''}), <b>bez API limita</b>, samo kad klikneš Preuzmi.${state.native ? '' : ' DWD modeli (ICON-D2/EU) rade samo u Mac aplikaciji.'}`
+      : cloud && RSH ? '<b>Bez API limita.</b> Paket za cijelu stazu Sydney – Hobart (ECMWF 9 km, UKMO 10 km, ICON 13 km, GFS 13 km, GEM, ARPEGE, AIFS, valovi i struje – uključujući istočnoaustralsku struju), do 9 dana, osvježava se svaka 3 sata.'
       : cloud ? '<b>Bez API limita.</b> Gotov paket za cijeli Jadran (ALADIN-HR, ICON-2I, ICON-D2, ICON-EU, ARPEGE, ECMWF, GFS, valovi i struje) – ECMWF i GFS do 15 dana unaprijed – koji se sam osvježava svaka 3 sata s najnovijim runom svakog modela. Biraš koje modele preuzimaš.'
       : 'Open-Meteo: 9 modela uključujući ICON-2I i HARMONIE; besplatno s dnevnim limitom po internetskoj vezi. Ako limit istekne, aplikacija se sama prebaci na paket iz oblaka.'}</div>
     <h3>Rezolucija</h3>
     <div class="row"><label>Kvaliteta</label><select id="quality">${Object.entries(QUALITY).map(([k, q]) => `<option value="${k}" ${settings.quality === k ? 'selected' : ''}>${q.name}</option>`).join('')}</select></div>
     ${cloud ? `<h3>Modeli iz oblaka</h3>${CLOUD_MODELS.map(m => `<label class="check"><input type="checkbox" data-cm="${m.id}" ${!settings.cloudModels || settings.cloudModels.includes(m.id) ? 'checked' : ''}>
       <div><div class="t"><span class="dot" style="background:${mcol(m.id)}"></span>${m.name} <small style="color:var(--muted)">${m.res}</small></div><div class="d">${m.note}</div></div></label>`).join('')}
-    <div class="note">Preuzimaju se samo označeni modeli (valovi i struje uvijek). Područje je cijeli Jadran; ECMWF i GFS pokrivaju i Mediteran. Promjena vrijedi od sljedećeg preuzimanja.</div>` : direct ? `<h3>Modeli (izravno s izvora)</h3>${dirList}
+    <div class="note">Preuzimaju se samo označeni modeli (valovi i struje uvijek). ${RSH ? 'Područje je cijela staza Sydney – Hobart; ARPEGE i AIFS pokrivaju i šire (Tasmanovo more).' : 'Područje je cijeli Jadran; ECMWF i GFS pokrivaju i Mediteran.'} Promjena vrijedi od sljedećeg preuzimanja.</div>` : direct ? `<h3>Modeli (izravno s izvora)</h3>${dirList}
     <div class="note">Procjena: ~${Math.round(mb)} MB preuzimanja za prvih ${hrs} h (izrezuje se samo odabrano područje, na disk ide nekoliko MB)${fcMode() && fcDays() > SHORT_DAYS ? ` + dani 4–${fcDays()} preko Open-Meteo, ~1–3 MB` : ''}. Za ICON-2I i HARMONIE prebaci na Open-Meteo.</div>` : `<h3>Besplatni modeli (Open-Meteo)</h3>${free}`}
     <h3>Plaćeni izvori</h3>
     <div class="note">Open-Meteo komercijalni ključ (veći limiti, svi modeli): Postavke → Izvori. Meteomatics (1 km downscaling, ECMWF, mix):</div>
@@ -1267,7 +1292,7 @@ ${AREA_UI()}
       <div class="progress"><div id="dlBar"></div></div><div id="dlText" class="note"></div>
     </div>
     <h3>Offline karta</h3>
-    <div class="note">Nautička karta (dubine EMODnet ~135 m, izobate, obala) ugrađena je i radi bez interneta. Za online podloge spremi pločice za područje staze:</div>
+    <div class="note">Nautička karta (dubine ${RSH ? 'Geoscience Australia 250 m' : 'EMODnet ~135 m'}, izobate, obala) ugrađena je i radi bez interneta. Za online podloge spremi pločice za područje staze:</div>
     <button id="btnTiles" class="btn block">Spremi pločice karte (zoom 6–13)</button>
     <div id="tileText" class="note"></div>`;
   el.querySelectorAll('.check input[value]').forEach(i => i.onchange = () => {
@@ -1698,7 +1723,7 @@ async function cacheTiles() {
       if (settings.seamarks) urls.push(fill('https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png'));
     }
   }
-  const cache = await caches.open('ctw-tiles-v2');
+  const cache = await caches.open(TILE_CACHE);
   const tt = $('#tileText');
   for (let i = 0; i < urls.length; i += 8) {
     await Promise.all(urls.slice(i, i + 8).map(u => fetch(u, { mode: 'cors' }).then(r => r.ok && cache.put(u, r)).catch(() => {})));
@@ -1720,7 +1745,18 @@ function getWorkers() {
   return workers;
 }
 // boat picker: Clockwork / LeeLoo (+ imported boats), then which polar of that boat (designer VPP or ORC certificate)
+// Clock the RSH: the whole fleet in one drop-down list
+function fleetPickerHtml() {
+  const b = state.boat, o = x => `<option value="${x.id}" ${x.id === b.id ? 'selected' : ''}>${x.name} · ${x.type || ''}${x.irc ? ` · IRC ${x.irc.toFixed(3)}` : ''}${x.dh ? ' · dvoje' : ''}</option>`;
+  const own = boats.filter(x => !x.builtin), key = KEY_BOATS.map(id => boats.find(x => x.id === id)).filter(Boolean);
+  return `<div class="row"><select id="fleetSel" class="field" style="flex:1;max-width:100%" aria-label="Brod">
+      <optgroup label="Najbrži brodovi">${key.map(o).join('')}</optgroup>
+      ${[1, 2, 3, 4].map(n => `<optgroup label="Startna linija ${n}">${boats.filter(x => x.line === n && !KEY_BOATS.includes(x.id)).sort((p, q) => p.name.localeCompare(q.name)).map(o).join('')}</optgroup>`).join('')}
+      ${own.length ? `<optgroup label="Moji polari">${own.map(o).join('')}</optgroup>` : ''}</select></div>
+    ${b.sail ? `<div class="note"><b>${b.name}</b> (${b.sail}) · ${b.type} · ${b.owner}${b.loa ? ` · ${b.loa} m` : ''} · linija ${b.line}${b.irc ? ` · IRC ${b.irc.toFixed(3)}` : ' · bez IRC-a (PHS)'}<br>Polar: ${b.pkTxt}${b.pk === 'o' ? '' : ` – ${b.cert}`}${b.pk === 'p' ? '. <b>Za ovaj brod nema javnog certifikata</b>: uzet je najsličniji brod, pa vrijeme do cilja uzmi kao okvirno.' : '.'}</div>` : '<div class="note">Uvezeni polar.</div>'}`;
+}
 function boatPickerHtml() {
+  if (RSH) return fleetPickerHtml();
   const b = state.boat, g = boatGroup(b);
   const others = boats.filter(x => !x.group);
   const variants = g ? boats.filter(x => x.group === g.id) : [];
@@ -1730,6 +1766,7 @@ function boatPickerHtml() {
     <div class="note">${b.kind === 'vpp' ? '<b>VPP</b>: puna tablica brzina i target kutova od dizajnera – najdetaljnije. Teoretski maksimum: za stvarnu formu posade spusti učinkovitost (npr. 92–96 %).' : b.kind === 'orc' ? '<b>ORC</b>: polar iz ORC certifikata – konzervativniji, manje točaka.' : 'Uvezeni polar.'}${sailSetOf(b) ? ` Jedra: ${SAIL_SETS[sailSetOf(b)].name}.` : ''}</div>`;
 }
 function bindBoatPicker(el, rerender) {
+  const fs = el.querySelector('#fleetSel'); if (fs) fs.onchange = () => { selectBoat(fs.value); toast(`Brod: ${state.boat.name}`); rerender(); };
   el.querySelectorAll('[data-bgroup]').forEach(btn => btn.onclick = () => {
     const cur = state.boat, kind = cur.kind || 'vpp';
     const pick = boats.find(x => x.group === btn.dataset.bgroup && x.kind === kind) || boats.find(x => x.group === btn.dataset.bgroup);
@@ -1784,7 +1821,7 @@ function renderRoutingTab() {
     ${state.planRoutes ? '<button id="btnPlanBack" class="btn block">↩ Vrati rute izračunate od starta</button>' : ''}
     <div id="runStatus"></div>
     ${Object.keys(state.routes).length ? '<button id="btnClearRoutes" class="btn block danger">🗑 Obriši rute (zauvijek)</button>' : ''}
-    <p class="note">Ruta izbjegava kopno, otoke i plićine (EMODnet batimetrija ~135 m). Uvijek provjeri hridi, zabranjene zone i upute za jedrenje na službenoj karti.</p>`;
+    <p class="note">Ruta izbjegava kopno, otoke i plićine (${RSH ? 'batimetrija Geoscience Australia 250 m' : 'EMODnet batimetrija ~135 m'}). Uvijek provjeri hridi, zabranjene zone i upute za jedrenje na službenoj karti.</p>`;
   const num = (id, key, after) => el.querySelector(id).onchange = e => { settings[key] = +e.target.value; saveSettings(); after && after(); };
   num('#eff', 'efficiency', markStale); num('#tackP', 'tackPenaltySec'); num('#gybeP', 'gybePenaltySec'); num('#dtMin', 'dtMin');
   num('#draft', 'draft', () => { settings.boatDrafts = settings.boatDrafts || {}; settings.boatDrafts[state.boat.group || state.boat.id] = settings.draft; saveSettings(); rebuildMask(); renderRoutingTab(); }); num('#dmargin', 'depthMargin', () => { rebuildMask(); renderRoutingTab(); });
@@ -1834,7 +1871,7 @@ async function runRouting(ids, override = {}) {
   st.innerHTML = ids.map(id => `<div class="note"><span class="dot" style="background:${mcol(id)}"></span>${modelById(id).name}: <span id="rs-${id.replace(/[^\w-]/g, '_')}">čeka…</span><div class="progress"><div id="rp-${id.replace(/[^\w-]/g, '_')}"></div></div></div>`).join('');
   const key = id => id.replace(/[^\w-]/g, '_');
   const ws = getWorkers();
-  const opts = { efficiency: settings.efficiency / 100, tackPenaltySec: settings.tackPenaltySec, gybePenaltySec: settings.gybePenaltySec, dtMin: settings.dtMin, useCurrents: settings.useCurrents, wavePenalty: settings.wavePenalty, sails: sailSetOf(state.boat) || false };
+  const opts = { efficiency: settings.efficiency / 100, tackPenaltySec: settings.tackPenaltySec, gybePenaltySec: settings.gybePenaltySec, dtMin: settings.dtMin, useCurrents: settings.useCurrents, wavePenalty: settings.wavePenalty, sails: sailSetOf(state.boat) || false, ...(RSH ? { maxHours: 200, prune: settings.rshFine ? 'best' : 'hybrid', sectorDeg: 2, headingStep: 4 } : {}) };
   // a live route (from the GPS position) replaces what is on the map: the routes from the start are kept aside once
   if (override.marks) { if (!state.planRoutes && Object.values(state.routes).some(r => r && r.ok && !r.live)) state.planRoutes = { routes: state.routes, selected: state.selected, saved: state.routesSaved }; }
   else state.planRoutes = null;
@@ -1878,7 +1915,7 @@ async function runRouting(ids, override = {}) {
 
 // ---------------- live measurements ("Sada"): DHMZ buoys, lighthouses and coastal stations ----------------
 // collected every 30 min by GitHub (tools/obs/collect.py → branch obs); buoys are read from DHMZ's graphs (wind at 3 m)
-const OBS_URL = 'https://raw.githubusercontent.com/Clockwork-75/Clock-the-wind/obs/obs.json';
+const OBS_URL = RSH ? RH.OBS : 'https://raw.githubusercontent.com/Clockwork-75/Clock-the-wind/obs/obs.json';
 const obsLayer = L.layerGroup();
 let obsTimer = null;
 const U3_10 = 1.12;   // wind at 10 m ≈ 1.12 × wind at 3 m over the open sea (log profile)
@@ -1890,9 +1927,9 @@ async function loadObs(force = false) {
     const o = await r.json(); o._got = Date.now(); state.obs = o;
     // a place whose sources do not answer stays on the map (grey) but is never used for scoring, MOJA or signals
     for (const p of o.places || []) if (p.off) p.stale = true;
-    try { localStorage.setItem('ctw.obs', JSON.stringify(o)); } catch { }
+    try { store.setItem('ctw.obs', JSON.stringify(o)); } catch { }
   } catch (e) {
-    if (!state.obs) { try { state.obs = JSON.parse(localStorage.getItem('ctw.obs')); } catch { } }
+    if (!state.obs) { try { state.obs = JSON.parse(store.getItem('ctw.obs')); } catch { } }
     if (!state.obs) toast('Mjerenja trenutno nisu dostupna (' + e.message + ')', 4000);
   }
   return state.obs;
@@ -1997,7 +2034,7 @@ function showObs(p) {
   const dirTxt = d => d == null ? '–' : `${['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(d / 45) % 8]} ${Math.round(d)}°`;
   const err = obsModelErr(p, state.wind), mname = modelById(state.modelId).name;
   const row = (l, v) => v == null || v === '' ? '' : `<tr><td>${l}</td><td><b>${v}</b></td></tr>`;
-  const SRC = { amp: 'DHMZ automatska postaja (10 min)', xml: 'DHMZ (satno)', buoy: 'DHMZ plutača', metar: 'METAR (aerodrom)', arso: 'ARSO', izor: 'IZOR (Institut za oceanografiju)' };
+  const SRC = { amp: RSH ? 'Bureau of Meteorology (Australija)' : 'DHMZ automatska postaja (10 min)', xml: 'DHMZ (satno)', buoy: 'DHMZ plutača', metar: 'METAR (aerodrom)', arso: 'ARSO', izor: 'IZOR (Institut za oceanografiju)' };
   const srcs = [...new Set((p.src || []).map(x => SRC[x.split(':')[0]] || x))].join(' · ');
   const kindTxt = p.kind === 'buoy' ? 'plutača DHMZ' : p.kind === 'lighthouse' ? 'svjetionik' : 'postaja';
   if (p.off) {
@@ -2021,7 +2058,7 @@ function showObs(p) {
     ${sparkline(sr, ['pres'], { title: 'Tlak (hPa)', colors: ['#c9a2ff'], dec: 0, min: 4 })}
     ${p.kind === 'buoy' ? sparkline(sr, ['hs', 'hmax'], { title: 'Valovi (m)', colors: ['#5ab0ff', '#ff5a8a'], zero: true, dec: 1, min: 1 }) : ''}
     ${sparkline(sr, ['tair'], { title: 'Temperatura zraka (°C)', colors: ['#ff8a5a'], dec: 0, min: 2 })}
-    <small class="muted">Izvori: ${srcs}${p.by && (p.src || []).length > 1 ? ` – vjetar sada iz: ${SRC[p.by] || p.by}` : ''}. Izvorni nekontrolirani podaci${p.kind === 'buoy' ? '; plutača očitana s grafa' : (p.src || []).some(x => x.startsWith('amp:')) ? '; automatska postaja očitana s grafa' : ''}.</small></div>`;
+    <small class="muted">Izvori: ${srcs}${p.by && (p.src || []).length > 1 ? ` – vjetar sada iz: ${SRC[p.by] || p.by}` : ''}. Izvorni nekontrolirani podaci${p.kind === 'buoy' ? '; plutača očitana s grafa' : !RSH && (p.src || []).some(x => x.startsWith('amp:')) ? '; automatska postaja očitana s grafa' : ''}.</small></div>`;
   L.popup({ maxWidth: 320, className: 'obspopup' }).setLatLng([p.lat, p.lon]).setContent(html).openOn(map);
 }
 // a fresh MOJA, made from the start from the newest measurements (pressing '+ Sada')
@@ -2130,7 +2167,7 @@ function mojaZones(B, d, nx, ny, landKm) {
 }
 function buildMoja() {
   const s = state.set, ms = mojaStats(); if (!ms) return null;
-  const B = { s: 41.8, n: 45.9, w: 12.2, e: 19.8 }, d = 0.05;
+  const B = RSH ? { s: -44.5, n: -33, w: 146.5, e: 153 } : { s: 41.8, n: 45.9, w: 12.2, e: 19.8 }, d = RSH ? 0.1 : 0.05;
   const nx = Math.round((B.e - B.w) / d) + 1, ny = Math.round((B.n - B.s) / d) + 1, N = nx * ny;
   const H1 = 3600000, t0 = Math.floor(Date.now() / H1) * H1 - H1;
   // 5 days, so a regatta days ahead is covered: hourly for 48 h, then every 3 h (between steps the app interpolates, like the models)
@@ -2228,12 +2265,12 @@ function pressureHtml() {
   }
   const avg = a => a && a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
   const gcell = (g, id) => { const m = g.models[id]; if (m == null) return '<td class="na">–</td>'; const r = Math.abs(m) >= 1 ? g.obs / m : null; const bad = r != null && Math.abs(g.obs) >= 3 && (r > 1.25 || r < 0.8); return `<td class="${bad ? 'mid' : 'ok'}">${m > 0 ? '+' : ''}${m.toFixed(1)}${bad ? `<small>${r > 1 ? 'preslab' : 'prejak'}</small>` : ''}</td>`; };
-  return `<h3>Tlak <small>(hPa · gradijent = razlika tlaka koja tjera buru ili jugo)</small></h3>
+  return `<h3>Tlak <small>(hPa · gradijent = ${RSH ? 'razlika tlaka koja tjera vjetar uz obalu' : 'razlika tlaka koja tjera buru ili jugo'})</small></h3>
     <div class="tblwrap"><table class="obst"><tr><th></th><th>Izmj.</th>${ids.map(id => `<th style="color:${mcol(id)}">${modelById(id).name}</th>`).join('')}</tr>
     ${pc.map(g => `<tr><td>${g.name}</td><td><b>${g.obs > 0 ? '+' : ''}${g.obs.toFixed(1)}</b></td>${ids.map(id => gcell(g, id)).join('')}</tr>`).join('')}
     <tr><td>Greška razine tlaka (prosjek)</td><td></td>${ids.map(id => { const a = avg(lv[id]); return a == null ? '<td class="na">–</td>' : `<td class="${Math.abs(a) >= 2 ? 'mid' : 'ok'}">${a > 0 ? '+' : ''}${a.toFixed(1)}</td>`; }).join('')}</tr>
     <tr><td>Promjena u 3 h: model − izmjereno</td><td></td>${ids.map(id => { const a = avg(td[id]); return a == null ? '<td class="na">–</td>' : `<td class="${Math.abs(a) >= 1 ? 'mid' : 'ok'}">${a > 0 ? '+' : ''}${a.toFixed(1)}</td>`; }).join('')}</tr></table></div>
-    <div class="note">„Preslab” = model ima manju razliku tlaka od izmjerene → vjerojatno podcjenjuje buru/jugo (MOJA mu podiže brzine). Promjena u 3 h: ako tlak stvarno pada brže od modela (negativan broj), promjena vremena dolazi ranije ili jača nego što model kaže. Vlaga i temperatura zasad ulaze kroz signale (dolazak juga, prodor bure).</div>`;
+    <div class="note">„Preslab” = model ima manju razliku tlaka od izmjerene → vjerojatno podcjenjuje ${RSH ? 'vjetar uz obalu' : 'buru/jugo'} (MOJA mu podiže brzine). Promjena u 3 h: ako tlak stvarno pada brže od modela (negativan broj), promjena vremena dolazi ranije ili jača nego što model kaže. Vlaga i temperatura zasad ulaze kroz signale (dolazak juga, prodor bure).</div>`;
 }
 // humidity and temperature: each model against the measured, now and over the last 3 h (does the model see the
 // moist jugo air or the cold bura air arriving?)
@@ -2253,7 +2290,7 @@ function humidityHtml() {
   return `<h3>Vlaga i temperatura <small>(model − izmjereno, prosjek po plutačama i postajama)</small></h3>
     <div class="tblwrap"><table class="obst"><tr><th></th>${ids.map(id => `<th style="color:${mcol(id)}">${modelById(id).name}</th>`).join('')}</tr>
     ${row('Vlaga sada', 'rh', ' %', 10)}${row('Promjena vlage u 3 h', 'drh', ' %', 8)}${row('Temperatura sada', 't', ' °C', 1.5)}${row('Promjena temperature u 1 h', 'dt', ' °C', 1)}</table></div>
-    <div class="note">Vlažan zrak juga i hladan zrak bure dolaze s vjetrom. Model koji kasni s porastom vlage (negativna promjena vlage) ili s padom temperature (pozitivna promjena) vjerojatno kasni i s promjenom vjetra. Model koji ovdje dobro prati mjerenja bolje „vidi” zračnu masu koja stiže.</div>`;
+    <div class="note">${RSH ? 'Hladan zrak iza fronte (southerly buster) dolazi s južnjakom.' : 'Vlažan zrak juga i hladan zrak bure dolaze s vjetrom.'} Model koji kasni s porastom vlage (negativna promjena vlage) ili s padom temperature (pozitivna promjena) vjerojatno kasni i s promjenom vjetra. Model koji ovdje dobro prati mjerenja bolje „vidi” zračnu masu koja stiže.</div>`;
 }
 // ---------------- the Analysis tab ----------------
 function renderAnalysisTab() {
@@ -2277,7 +2314,7 @@ function renderAnalysisTab() {
     ${ms ? `<div class="note">Težine prema tome koliko modeli sada pogađaju mjerenja: ${ms.st.map(r => `<b style="color:${mcol(r.id)}">${modelById(r.id).name}</b> ${(r.w * 100).toFixed(0)} %${Math.abs(r.ratio - 1) >= 0.08 ? ` <small>(snaga ×${r.ratio.toFixed(2)})</small>` : ''}${Math.abs(r.dirBias) >= 5 ? ` <small>(smjer ${r.dirBias > 0 ? '−' : '+'}${Math.abs(Math.round(r.dirBias))}°)</small>` : ''}`).join(' · ')}.</div>
       <div class="note"><b>Kako nastaje:</b> 1) svaki model ispravi se za svoje izmjereno odstupanje – snagu (×) i smjer (°); 2) modeli se miješaju s težinama prema grešci cijelog vjetra (za sljedećih 12 h prema kratkoročnoj točnosti, za 1–2 dana prema točnosti na tom roku, kad se skupi arhiva); 3) ako izmjereni gradijent tlaka bure/juga odstupa od modela, brzine se dodatno podignu/spuste; 4) prvih ~6 h prognoza se povlači prema izmjerenoj strelici vjetra (snaga i smjer) i udarima na svakoj plutači i postaji, utjecaj slabi s udaljenošću (~60 km) i vremenom.</div>
       <button id="btnMoja" class="btn primary block">${mf ? '↻ Ponovno izračunaj MOJU prognozu' : 'Izračunaj MOJU prognozu'}</button>
-      ${mf ? '<div class="note">MOJA je na kraju trake modela (ljubičasta) – za kartu, replay i routing. ALADIN-HR ostaje prvi.</div>' : ''}` : `<div class="note warn">MOJA se sada ne može napraviti: ${mojaWhyNot() || 'premalo svježih mjerenja'}.</div>`}
+      ${mf ? '<div class="note">MOJA je na kraju trake modela (ljubičasta) – za kartu, replay i routing. '+(RSH ? '' : 'ALADIN-HR ostaje prvi.')+'</div>' : ''}` : `<div class="note warn">MOJA se sada ne može napraviti: ${mojaWhyNot() || 'premalo svježih mjerenja'}.</div>`}
     <h3>Sada: izmjereno i greška modela <small>(veliki broj = greška cijelog vjetra u kn; ispod: snaga ± kn · smjer °; plutače preračunate na 10 m)</small></h3>
     <div class="tblwrap"><table class="obst"><tr><th>Mjesto</th><th>Izmj.</th>${ids.map(id => `<th style="color:${mcol(id)}">${modelById(id).name}${id === 'moja' ? '<small>*</small>' : ''}</th>`).join('')}</tr>
     ${pl.map(p => { const x = p.h === 3 ? p.wspd * U3_10 : p.wspd; return `<tr><td>${p.kind === 'buoy' ? '◆ ' : p.kind === 'lighthouse' ? '○ ' : ''}${p.name}</td><td><b>${x.toFixed(0)}</b>${p.wgust != null ? `<small>/${(p.wgust * (p.h === 3 ? U3_10 : 1)).toFixed(0)}</small>` : ''}<small>${p.wdir != null ? ' ' + ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(p.wdir / 45) % 8] : ''}</small></td>${ids.map(id => cell(obsModelErr(p, s.fields[id]))).join('')}</tr>`; }).join('')}</table></div>
@@ -2285,7 +2322,7 @@ function renderAnalysisTab() {
     ${humidityHtml()}
     <h3>Signali iz mreže mjerenja</h3>
     ${(o.signals || []).map(x => `<div class="os ${x.level}">⚠ <b>${x.title}</b><br><small>${x.text}</small></div>`).join('') || '<div class="note">Nema posebnih signala.</div>'}
-    <div class="note">Mjerenja: DHMZ (plutače očitane s grafova, obalne postaje), zadnje ${fmtTime(o.created * 1000, false)}. Zeleno = model pogađa (greška < 4 kn), žuto = 4–8 kn, crveno = 8+ kn (kriva snaga ili krivi smjer). *MOJA je za sadašnji trenutak povučena prema ovim mjerenjima, pa ovdje nije u rangu – njezina vrijednost je u satima koji dolaze.</div>`;
+    <div class="note">Mjerenja: ${RSH ? 'Bureau of Meteorology (obalne postaje i svjetionici)' : 'DHMZ (plutače očitane s grafova, obalne postaje)'}, zadnje ${fmtTime(o.created * 1000, false)}. Zeleno = model pogađa (greška < 4 kn), žuto = 4–8 kn, crveno = 8+ kn (kriva snaga ili krivi smjer). *MOJA je za sadašnji trenutak povučena prema ovim mjerenjima, pa ovdje nije u rangu – njezina vrijednost je u satima koji dolaze.</div>`;
   const bm = el.querySelector('#btnMoja');
   if (bm) bm.onclick = () => { state.mojaOff = false; bm.disabled = true; bm.textContent = 'Računam…'; setTimeout(() => { const f = buildMoja(); if (f) { selectModel('moja'); toast('MOJA prognoza izračunata – prikazana na karti i dostupna u routingu'); } else toast('MOJA se ne može napraviti: ' + (mojaWhyNot() || 'nepoznat razlog'), 7000); renderAnalysisTab(); }, 30); };
 }
@@ -2445,7 +2482,7 @@ function showBoatInfo(id, refresh = false) {
 // × real time = seconds of race per second of watching. Default 10 s/s: slow enough to follow every manoeuvre and
 // sail change without pausing (v2.3.3; was 90 s/s in 2.3 and 300 s/s in 2.2). Changeable while the race runs.
 const REPLAY_SPEEDS = [3, 5, 10, 20, 30, 60, 120, 300, 600, 1200, 1800];   // race seconds per second; the fast ones show the wind developing over hours
-if (!localStorage.getItem('ctw.v233replay')) { settings.replaySpeed = 10; localStorage.setItem('ctw.v233replay', '1'); saveSettings(); }
+if (!store.getItem('ctw.v233replay')) { settings.replaySpeed = 10; store.setItem('ctw.v233replay', '1'); saveSettings(); }
 const replaySpeed = () => REPLAY_SPEEDS.includes(settings.replaySpeed) ? settings.replaySpeed : 10;
 const speedLabel = v => v >= 300 ? `${v / 60} min/s` : `${v} s/s`;
 // how long the whole replay takes at speed v (from the first start to the last finish)
@@ -2719,7 +2756,7 @@ function renderSettingsTab() {
     <h3>Karta</h3>
     <div class="row"><label>Podloga</label><select id="basemap">
       ${opt('nautical', 'Nautička – dubine i izobate (offline)')}${opt('offline', 'Tamna obala (offline)')}
-      ${opt('emodnet', 'EMODnet batimetrija + OSM obala (online)')}${opt('dark', 'Tamna (online)')}${opt('light', 'Svijetla (online)')}${opt('sat', 'Satelit (online)')}</select></div>
+      ${RSH ? '' : opt('emodnet', 'EMODnet batimetrija + OSM obala (online)')}${opt('dark', 'Tamna (online)')}${opt('light', 'Svijetla (online)')}${opt('sat', 'Satelit (online)')}</select></div>
     <div class="row"><label>Detaljno kopno pri zumiranju (mjesta, ceste, reljef – online)</label><input type="checkbox" id="landDet" ${settings.landDetail !== false ? 'checked' : ''}></div>
     <div class="row"><label>OpenSeaMap oznake (svjetionici, plutače)</label><input type="checkbox" id="seam" ${settings.seamarks ? 'checked' : ''}></div>
     <div class="row"><label>Boje vjetra/valova na karti</label><input type="checkbox" id="colors" ${state.colors !== false ? 'checked' : ''}></div>
@@ -2727,9 +2764,9 @@ function renderSettingsTab() {
     <div class="row"><label>Boje i preko kopna</label><input type="checkbox" id="ovl" ${state.colorOverLand ? 'checked' : ''}></div>
     <div class="row"><label>Prozirnost boja</label><input type="range" id="opac" min="0.2" max="1" step="0.05" value="${state.opacity}"></div>
     <div class="row"><label>Gustoća čestica</label><input type="range" id="pden" min="0.3" max="2" step="0.1" value="${settings.particleDensity}"></div>
-    <div class="note">Izobate: ${ISOBATHS.join(', ')} m. Dubine: EMODnet Bathymetry DTM. Navionics karte su licencirane i ne mogu se ugraditi; za službenu navigaciju koristi plotter / Navionics.</div>
+    <div class="note">Izobate: ${ISOBATHS.join(', ')} m. Dubine: ${RSH ? 'Geoscience Australia AusBathyTopo 250 m (2026)' : 'EMODnet Bathymetry DTM'}. Navionics karte su licencirane i ne mogu se ugraditi; za službenu navigaciju koristi plotter / Navionics.</div>
     <h3>Brodovi (polari)</h3>
-    ${boats.map(b => `<div class="row"><label><input type="radio" name="boat" value="${b.id}" ${b.id === state.boat.id ? 'checked' : ''}> ${b.name}${sailSetOf(b) ? ' · crossover' : ''}</label>${b.builtin ? '' : `<button class="mini" data-delboat="${b.id}">obriši</button>`}</div>`).join('')}
+    ${RSH ? boatPickerHtml() : ''}${boats.filter(b => !RSH || !b.builtin).map(b => `<div class="row"><label><input type="radio" name="boat" value="${b.id}" ${b.id === state.boat.id ? 'checked' : ''}> ${b.name}${sailSetOf(b) ? ' · crossover' : ''}</label>${b.builtin ? '' : `<button class="mini" data-delboat="${b.id}">obriši</button>`}</div>`).join('')}
     <canvas class="chart" id="polarChart" style="height:240px"></canvas>
     <div class="row"><label>Dodaj brod – polar datoteka</label></div>
     <div class="row"><input type="file" id="polarFile" accept=".csv,.txt,.pol,.json,text/plain"></div>
@@ -2743,13 +2780,13 @@ function renderSettingsTab() {
     <div class="row"><input type="password" id="apikey" class="field" style="flex:1" placeholder="prazno = besplatni limit" value="${settings.apiKey}" autocomplete="off"></div>
     <div class="row"><label>Adresa paketa iz oblaka</label></div>
     <div class="row"><input type="text" id="cloudUrl" class="field" style="flex:1" value="${settings.cloudUrl || CLOUD_DEFAULT}"></div>
-    <div class="note">Meteomatics račun i GRIB uvoz su u kartici Prognoza. ALADIN-HR (DHMZ) je u paketu iz oblaka.</div>
+    <div class="note">Meteomatics račun i GRIB uvoz su u kartici Prognoza. ${RSH ? 'Australski ACCESS-C (1,5 km) nije javno otvoren pa ga nema.' : 'ALADIN-HR (DHMZ) je u paketu iz oblaka.'}</div>
     <h3>Aplikacija</h3>
-    <div class="row"><label>Animirani Clockwork logo pri pokretanju</label><input type="checkbox" id="introT" ${(() => { try { return localStorage.getItem('ctw.intro') !== 'off'; } catch { return true; } })() ? 'checked' : ''}></div>
+    <div class="row"><label>Animirani Clockwork logo pri pokretanju</label><input type="checkbox" id="introT" ${(() => { try { return store.getItem('ctw.intro') !== 'off'; } catch { return true; } })() ? 'checked' : ''}></div>
     <button id="introPlay" class="btn block">Pokaži animaciju</button>
     <button id="viewCheck" class="btn block">Provjera prikaza</button>
     <div id="viewCheckOut" class="note" style="white-space:pre-line;user-select:text;-webkit-user-select:text"></div>
-    <div class="note">Verzija 7.4.4 · Instaliraj: Safari → Dijeli → „Dodaj na početni zaslon" (iPhone/iPad) ili Safari → Datoteka → „Dodaj u Dock" (Mac).</div>
+    <div class="note">${RSH ? "Clock the RSH 1.0" : "Verzija 7.4.4"} · Instaliraj: Safari → Dijeli → „Dodaj na početni zaslon" (iPhone/iPad) ili Safari → Datoteka → „Dodaj u Dock" (Mac).</div>
     <h3>Obriši ClockW modele</h3>
     <div id="cwDelBox">${cwDeleteHtml()}</div>
     <h3>Obriši sve</h3>
@@ -2766,7 +2803,7 @@ function renderSettingsTab() {
   el.querySelector('#apikey').onchange = e => { settings.apiKey = e.target.value.trim(); saveSettings(); };
   el.querySelector('#cloudUrl').onchange = e => { settings.cloudUrl = e.target.value.trim(); saveSettings(); };
   el.querySelectorAll('input[name=boat]').forEach(r => r.onchange = () => { selectBoat(r.value); renderSettingsTab(); });
-  el.querySelectorAll('[data-delboat]').forEach(b => b.onclick = async () => { boats = boats.filter(x => x.id !== b.dataset.delboat); await saveBoats(); selectBoat(boats.some(x => x.id === settings.boatId) ? settings.boatId : 'melges40'); renderSettingsTab(); });
+  el.querySelectorAll('[data-delboat]').forEach(b => b.onclick = async () => { boats = boats.filter(x => x.id !== b.dataset.delboat); await saveBoats(); selectBoat(boats.some(x => x.id === settings.boatId) ? settings.boatId : (RSH ? 'bCAY007' : 'melges40')); renderSettingsTab(); });
   el.querySelector('#polarFile').onchange = async e => {
     const f = e.target.files[0]; if (!f) return;
     try {
@@ -2778,9 +2815,9 @@ function renderSettingsTab() {
       toast(`Polar učitan: ${src.tws.length} brzina vjetra × ${src.table.length} kutova`); renderSettingsTab();
     } catch (err) { toast('Neispravan polar: ' + err.message, 4000); }
   };
-  el.querySelector('#introT').onchange = e => { try { localStorage.setItem('ctw.intro', e.target.checked ? 'on' : 'off'); } catch { /* ignore */ } };
+  el.querySelector('#introT').onchange = e => { try { store.setItem('ctw.intro', e.target.checked ? 'on' : 'off'); } catch { /* ignore */ } };
   el.querySelector('#introPlay').onclick = () => playIntro({ force: true });
-  bindCwDelete(el); if (GPS_UI) bindGpsSettings(el);
+  bindCwDelete(el); if (GPS_UI) bindGpsSettings(el); if (RSH) bindBoatPicker(el, renderSettingsTab);
   el.querySelector('#clearData').onclick = async () => { if (!confirm('Obrisati spremljene prognoze i rute?')) return; await kv.del('forecast:latest'); await kv.del('routes:savedByCourse'); await kv.del('routes:saved'); await kv.del('routes:latest'); state.routes = {}; state.routesSaved = false; drawRoutes(); useSet(null); toast('Obrisano'); };
   drawPolarChart($('#polarChart'));
   if ($('#xoverChart')) drawXover($('#xoverChart'));
@@ -2824,7 +2861,7 @@ map.createPane('gps'); map.getPane('gps').style.zIndex = 470;
 const gpsLayer = L.layerGroup().addTo(map);
 let gpsMk = null, gpsAccC = null, gpsLines = [], gpsDrawn = 0, gpsWantCenter = false, gpsDeniedTold = false, gpsSaveT = 0, wakeLock = null, gpsHintT = 0;
 // GPS only on iPhone / iPad / phones – on a computer (Mac app, desktop browser) it is hidden altogether
-const GPS_UI = (() => { try { return /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) || matchMedia('(pointer: coarse)').matches; } catch { return false; } })();
+const GPS_UI = (() => { if (RSH) return false; try { return /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) || matchMedia('(pointer: coarse)').matches; } catch { return false; } })();
 document.body.classList.toggle('nogps', !GPS_UI);
 let gpsRouting = false;   // a 'route from here' is running
 const gps = new Gps({ onUpdate: () => { try { gpsRender(); } catch (e) { noteErr(e); } } });
@@ -3203,10 +3240,10 @@ addEventListener('online', netStatus); addEventListener('offline', netStatus); n
   state.native = await nativeAvailable();
   settings._native = state.native;
   // v1.5: the forecast area follows the map window by default (an old 'Cijeli Jadran' choice is reset once)
-  if (!localStorage.getItem('ctw.v15area')) { if (settings.areaSel !== 'custom') settings.areaSel = 'view'; localStorage.setItem('ctw.v15area', '1'); }
+  if (!store.getItem('ctw.v15area')) { if (settings.areaSel !== 'custom') settings.areaSel = 'view'; store.setItem('ctw.v15area', '1'); }
   if (!settings.source) settings.source = state.native ? 'direct' : 'cloud';
   // v2.3.2: the cloud package (ICON-2I, ICON-D2, ICON-EU, ECMWF, GFS · up to 15 days · no limits) is the source for everyone
-  if (!localStorage.getItem('ctw.v232src')) { settings.source = 'cloud'; localStorage.setItem('ctw.v232src', '1'); }
+  if (!store.getItem('ctw.v232src')) { settings.source = 'cloud'; store.setItem('ctw.v232src', '1'); }
   // remove copies of earlier cloud packages that older versions left in the browser cache (they filled the storage)
   if ('caches' in window) caches.keys().then(ks => ks.forEach(k => caches.open(k).then(c => c.keys().then(rs => rs.forEach(r => { if (/\.ctw(\?|$)|[?&]t=\d/.test(r.url)) c.delete(r); }))))).catch(() => {});
   if (state.native) {

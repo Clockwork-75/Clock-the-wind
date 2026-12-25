@@ -3,6 +3,7 @@
 // Providers: Open-Meteo (free / commercial key), Meteomatics (paid), GRIB import (see grib.js).
 import { uvFromSpeedDir } from './geo.js';
 import { kv } from './db.js';
+import { RSH } from './region.js';
 
 export const MODELS = [
   { id: 'italia_meteo_arpae_icon_2i', meta: 'italia_meteo_arpae_icon_2i', name: 'ICON-2I', res: '2.2 km', step: 0.025, color: '#ff1744', def: true,  note: 'ItaliaMeteo – cijeli Jadran, najviša rezolucija, potencijal munja' },
@@ -15,6 +16,7 @@ export const MODELS = [
   { id: 'ukmo_global_deterministic_10km', meta: 'ukmo_global_deterministic_10km', name: 'UKMO', res: '10 km', step: 0.1, color: '#ff80ab', def: false, note: 'UK Met Office' },
   { id: 'gfs_seamless', meta: 'ncep_gfs025',               name: 'GFS',     res: '25 km',  step: 0.25, color: '#ffffff', def: false,  note: 'NOAA GFS' },
 ];
+if (RSH) MODELS.splice(0, MODELS.length, ...MODELS.filter(m => ['ecmwf_ifs', 'ecmwf_aifs025_single', 'ukmo_global_deterministic_10km', 'gfs_seamless'].includes(m.id)));   // the global ones
 export const MARINE_STEP = 0.08;
 export const ALADIN = { id: 'aladin_hr', name: 'ALADIN-HR', res: '2 km', note: 'DHMZ – javno nema GRIB API. Kad dobijemo pristup, dodaje se kao izvor ili GRIB uvozom.' };
 export const QUALITY = {

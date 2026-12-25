@@ -289,7 +289,7 @@ function drawBarb(ctx, x, y, dirFrom, kn, k = 1) {
 
 // ---------- isobars (mean sea level pressure), on demand ----------
 // from the model on the map; a model without pressure (ALADIN-HR sailing files) borrows it from the next best one
-const ISO_PREF = ['dir_arpege', 'dir_icon_eu', 'dir_icon_d2', 'italia_meteo_arpae_icon_2i', 'dir_ecmwf', 'dir_gfs'];
+const ISO_PREF = ['dir_arpege', 'dir_icon_eu', 'dir_icon_d2', 'italia_meteo_arpae_icon_2i', 'dir_ecmwf', 'dir_ukmo', 'dir_icon', 'dir_gfs'];
 function isoSource(state) {
   const t = state.time, out = [], ok = f => { if (!f || !f.vars) return false; const g = f.ext && t > f.times[f.times.length - 1] ? f.ext : f; if (!g.vars || !g.vars.mslp) return false; const c = g.lat0 + g.dlat * (g.ny >> 1), d = g.lon0 + g.dlon * (g.nx >> 1); sample(f, ['mslp'], c, d, t, out); return out[0] === out[0]; };
   if (ok(state.wind)) return { f: state.wind, id: state.modelId };
@@ -719,7 +719,7 @@ export function decodeCoast(json) {
   const lines = decodeLines(json.lines, json.scale);
   const ext = [180, 90, -180, -90];   // the HR coast was cut to its box: that box is its clip
   for (const l of lines) { ext[0] = Math.min(ext[0], l.bb[2]); ext[1] = Math.min(ext[1], l.bb[0]); ext[2] = Math.max(ext[2], l.bb[3]); ext[3] = Math.max(ext[3], l.bb[1]); }
-  return { lines, clip: ext };
+  return { lines, clip: json.clip || ext };
 }
 export function decodeWorld(json) {
   const o = {};

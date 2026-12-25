@@ -1,5 +1,6 @@
 // Animated launch intro: the Clockwork logo assembles letter by letter, the orange rolls in,
 // the wind-up key winds, then "Clock the Wind" sweeps in on gusts of wind. Tap/click/any key skips.
+import { RSH, store } from './region.js';
 const LOGO = 'img/clockwork-logo.png';
 const ASPECT = 2400 / 619;
 // slice boundaries as fractions of logo width: C L O C K W O R K | head | key
@@ -8,7 +9,7 @@ const KEY = [1508, 1600].map(x => x / 1600); // wind-up key, animated on its own
 
 export function playIntro({ force = false } = {}) {
   let enabled = true;
-  try { enabled = localStorage.getItem('ctw.intro') !== 'off'; } catch { /* storage blocked */ }
+  try { enabled = store.getItem('ctw.intro') !== 'off'; } catch { /* storage blocked */ }
   if (!enabled && !force) return Promise.resolve();
   return new Promise(resolve => {
     const root = document.createElement('div');
@@ -17,8 +18,8 @@ export function playIntro({ force = false } = {}) {
       <div class="intro-stage">
         <div class="intro-logo"></div>
         <div class="intro-wind">${Array.from({ length: 7 }, (_, i) => `<i style="--i:${i}"></i>`).join('')}</div>
-        <div class="intro-title"><span>Clock</span> <em>the</em> <span>Wind</span></div>
-        <div class="intro-sub">weather routing · Jadran</div>
+        <div class="intro-title"><span>Clock</span> <em>the</em> <span>${RSH ? 'RSH' : 'Wind'}</span></div>
+        <div class="intro-sub">${RSH ? 'Sydney – Hobart · prognoza, routing i utrka uživo' : 'weather routing · Jadran'}</div>
       </div>
       <div class="intro-skip">dodirni za preskok</div>`;
     const logo = root.querySelector('.intro-logo');

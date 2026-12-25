@@ -243,14 +243,15 @@ async function loadRelief() {
     const idx = await fetch('data/relief/index.json').then(r => r.ok ? r.json() : null); if (!idx || !idx.tiles) return;
     const imgs = new Map(), cap = innerWidth <= 900 ? 26 : 48; let due = 0;
     const redraw = () => { clearTimeout(due); due = setTimeout(() => chartLayer.draw(), 60); };
-    state.relief = { idx, get(name, ask) {
-      let e = imgs.get(name);
+    // land from every distance as the topographic map; in the colours of the satellite photograph only when that is chosen in Postavke
+    state.relief = { idx, get(file, ask) {
+      const name = file[0] === 's' || settings.landStyle === 'photo' && state.basemap === 'nautical' ? file : 'topo/' + file; let e = imgs.get(name);
       if (e) { imgs.delete(name); imgs.set(name, e); return e.ok ? e.im : null; }
       if (!ask) return null;
       const im = new Image(); e = { im, ok: false }; imgs.set(name, e);
       im.src = `data/relief/${name}.webp`;
       im.decode().then(() => { e.ok = true; redraw(); }).catch(() => { setTimeout(() => imgs.delete(name), 20000); });
-      while (imgs.size > cap) { const k = [...imgs.keys()].find(x => x !== 'eu' && x !== 'ad'); imgs.get(k).im.src = ''; imgs.delete(k); }
+      while (imgs.size > cap) { const k = [...imgs.keys()].find(x => !/(^|\/)(eu|ad)$/.test(x)); imgs.get(k).im.src = ''; imgs.delete(k); }
       return null;
     } };
     chartLayer.draw(); updateLandDetail(); depthLayer.draw();

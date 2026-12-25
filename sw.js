@@ -12,7 +12,7 @@ const ASSETS = [
 // relief pictures (the finest level r10 is kept as it is seen): kept apart from the shell, so a new version does not download them again; the app works without them
 const RELIEF = 'ctw-relief-v2', RELIEF_IDX = 'data/relief/index.json';
 const fetchRelief = async () => {
-  const c = await caches.open(RELIEF), have = new Set((await c.keys()).map(r => new URL(r.url).pathname.split('/').pop())), get = async u => { const r = await fetch('data/relief/' + u, { cache: 'no-cache' }); if (!r.ok) throw new Error('HTTP ' + r.status); return r; };
+  const c = await caches.open(RELIEF), have = new Set((await c.keys()).map(r => new URL(r.url).pathname.split('/data/relief/').pop())), get = async u => { const r = await fetch('data/relief/' + u, { cache: 'no-cache' }); if (!r.ok) throw new Error('HTTP ' + r.status); return r; };
   if (!have.has('index.json')) await c.put(RELIEF_IDX, await get('index.json'));
   for (const [file, L] of await (await get('paket.json')).json()) {   // a few bundles instead of 145 files: GitHub limits the requests from one network
     if (L.every(([n]) => have.has(n + '.webp'))) continue;

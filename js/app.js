@@ -155,7 +155,7 @@ function applyBasemap() {
 // Only over the offline basemaps (nautical / dark coast), only online, from zoom LAND_DETAIL_Z. Off: Postavke → Karta.
 const LAND_DETAIL_Z = 10;
 const DETAIL_TILES = {
-  nautical: { base: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}', labels: null, hill: RSH ? 0 : 0.55 },   // towns and roads; the fine relief over them
+  nautical: { base: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}', labels: null, hill: 0 },   // towns, roads and relief in one layer
   offline: { base: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', labels: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}', hill: 0.22, maxNative: 16 },
 };
 const HILLSHADE = 'https://server.arcgisonline.com/ArcGIS/rest/services/Elevation/World_Hillshade/MapServer/tile/{z}/{y}/{x}';

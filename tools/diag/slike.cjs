@@ -7,3 +7,4 @@ const { chromium } = require('playwright'), fs = require('fs');
     for (const [n, ll, z] of [['hvar10', [43.15, 16.6], 10], ['hvar11', [43.17, 16.5], 11.25], ['velebit10', [44.55, 14.95], 10], ['korn12', [43.8, 15.3], 12.5], ['obala9', [43.3, 16.6], 9.5]]) { await g.evaluate(([a, z]) => ctw.map.setView(a, z, { animate: false }), [ll, z]); await g.waitForTimeout(4500); { const j = await g.screenshot({ type: 'jpeg', quality: 62 }); fs.writeFileSync(`slike/${d}-${n}.jpg`, j); if (d === 'ph' ? n !== 'velebit10' : n === 'hvar11' || n === 'velebit10') console.log(`SLIKA ${d}-${n} ${j.toString('base64')}`); } console.log(d, n, await g.evaluate(() => ({ detalj: ctw.state.landDetail, reljef: !!ctw.state.relief }))); }
     console.log(d, 'ERR', JSON.stringify(err)); }));
   await b.close(); })();
+// 1798203204

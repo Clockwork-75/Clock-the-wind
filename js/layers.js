@@ -667,6 +667,9 @@ export class ChartLayer {
   constructor(map, state) {
     this.map = map; this.state = state;
     this.p = makeCanvasPane(map, 'chart', 240);
+    // over the detailed online tiles (towns, roads): our relief multiplied into them
+    this.r = makeCanvasPane(map, 'relief', 220); this.r.pane.style.mixBlendMode = 'multiply'; this.r.pane.style.display = 'none';
+    map.on('zoomstart', () => { this.r.pane.style.opacity = 0; }); map.on('zoomend', () => { this.r.pane.style.opacity = ''; });
     this.off = document.createElement('canvas');
     this.lut = new Uint8ClampedArray(256 * 4);
     for (let c = 0; c < 256; c++) {
@@ -723,8 +726,9 @@ export class ChartLayer {
     ctx.clearRect(0, 0, size.x, size.y);
     const mode = state.basemap;
     const nautical = mode === 'nautical', plain = mode === 'offline';
-    if (!nautical && !plain) { this.drawCoastStroke(ctx, '#ffffff55', 0.8); buildLandMask(map, state); return; }
+    if (!nautical && !plain) { this.overTiles(false, size); this.drawCoastStroke(ctx, '#ffffff55', 0.8); buildLandMask(map, state); return; }
     const landColor = nautical ? '#f2e6c2' : '#3a3e44';
+    this.overTiles(nautical && !!state.landDetail && !!state.coast && !!state.relief, size);
     const detail = !!state.landDetail && !!state.coast;   // zoomed in + online: land comes from the detailed map tiles below
     if (detail && plain) { ctx.fillStyle = '#12314f'; ctx.fillRect(0, 0, size.x, size.y); }   // dark sea, so the tiles show only on land
     if (nautical && state.bathy) {
@@ -765,6 +769,10 @@ export class ChartLayer {
     if (state.view === 'night') { ctx.save(); ctx.globalCompositeOperation = 'multiply'; ctx.fillStyle = '#4b5361'; ctx.fillRect(0, 0, size.x, size.y); ctx.restore(); }
     buildLandMask(map, state);
     if (!state.relief) drawPlaces(ctx, map, state);   // with the relief: on the depth layer, above the wind colours
+  }
+  overTiles(on, size) {
+    const { r } = this; r.pane.style.display = on ? '' : 'none'; if (!on) return;
+    r.fit(); r.ctx.clearRect(0, 0, size.x, size.y); reliefLand(r.ctx, this.map, this.state, null);
   }
   drawCoastStroke(ctx, color, w) {
     if (!hasLand(this.state)) return;

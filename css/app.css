@@ -619,7 +619,6 @@ body.editing .leaflet-routes-pane, body.editing .leaflet-routes-pane *, body.edi
 .obsdot { position: absolute; transform: translate(-50%, -50%); padding: 8px; cursor: pointer; pointer-events: auto; }
 .obsdot i { display: block; width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid #0a1426; box-shadow: 0 0 0 1px #ffffffb0; }
 .obsdot.vol i { width: 7px; height: 7px; }
-body[data-basemap="nautical"] .ctw-hill { filter: brightness(1.28) contrast(1.05); }
 #nightVeil { display: none; position: fixed; inset: 0; z-index: 9000; pointer-events: none; background: rgb(255, 92, 48); mix-blend-mode: multiply; }
 body[data-view="night"] #nightVeil { display: block; }
 body[data-view="night"] { --glass: rgba(8, 11, 18, .94); --glass-2: rgba(16, 20, 30, .95); --text: #c9ced6; --line: rgba(255, 255, 255, .16); }

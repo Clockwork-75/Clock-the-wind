@@ -1,4 +1,4 @@
-"""Clock the Wind – live measurements on the Adriatic, every 30 minutes (GitHub Actions → branch `obs`).
+"""Clock the Wind – live measurements on the Adriatic, every ~10 minutes (GitHub Actions → branch `obs`).
 
  · 5 DHMZ meteo-oceanographic buoys (Kvarner, Blitvenica, Viški kanal, Palagruža, Molunat): read back from the
    graphs DHMZ publishes (buoy_read.py) – wind and gusts every 10 min, waves, pressure, air/sea temperature, humidity
@@ -368,7 +368,7 @@ for iid in IZOR:
         print(f'IZOR {iid}: {dt.datetime.fromtimestamp(t, ZG):%d.%m.%Y %H:%M}', rec)
     except Exception as e: errors.append(f'IZOR {iid}: {e}'); print('!! IZOR', iid, e)
 
-# ---------------- Crometeo volunteer stations (public API, one request for all, at most every 30 min) ----------------
+# ---------------- Crometeo volunteer stations (public API, one request for all, every ~10 min; their consent covers it) ----------------
 hist.setdefault('cro', {}); cro_meta = hist.setdefault('cro_meta', {})
 CRO_API = 'https://crometeo.hr/api/v1/'
 def cro_get(path):
@@ -376,7 +376,7 @@ def cro_get(path):
     req = urllib.request.Request(CRO_API + path, headers={**UA, 'Accept-Encoding': 'gzip'})
     with urllib.request.urlopen(req, timeout=40) as r:
         b = r.read(); return json.loads(gzip.decompress(b) if r.headers.get('Content-Encoding') == 'gzip' else b)
-if now - hist.get('cro_t', 0) >= 25 * 60:
+if now - hist.get('cro_t', 0) >= 8 * 60:
     try:
         hist['cro_t'] = int(now); want = {k for r in REGISTRY for s, k in r[5] if s in ('cro', 'mm')}; n = 0
         for r in cro_get('latest'):
@@ -647,7 +647,7 @@ for created, P_ in sorted(fc.items()):
     t0 = P_['t0'] // 1000
     for k in range(len(next(iter(P_['models'].values())))):
         t = t0 + k * H
-        if t > now: break
+        if t > now - 25 * 60: break   # scored once, when also the slower sources have reported that hour
         lead = (t * 1000 - int(created)) / 3600000
         if lead < 0: continue
         b = next((n for n, lo, hi in BINS if lo <= lead < hi), None)
@@ -889,7 +889,7 @@ for pid, name, kind, lat, lon, feeds in REGISTRY:
             ti = int(t_)
             if ti < now - 72 * H: continue
             if src in ('buoy', 'amp') and ti % 1800 and ti < now - 4 * H: continue   # every 30 min is enough for the graphs; the last 4 h in full ("Prije starta" follows how the wind fills in)
-            if t_ not in out and src not in ('buoy', 'amp') and any(abs(ti - h) < 25 * 60 for h in have): continue   # already covered
+            if t_ not in out and src not in ('buoy', 'amp') and any(abs(ti - h) < (8 if ti > now - 4 * H else 25) * 60 for h in have): continue   # already covered
             # (at the same full hour the hourly XML still fills in what the graph lacks: sea-level pressure)
             r = {k: v[k] for k in KEEP if v.get(k) is not None}
             if src in ('cro', 'mm'): r = {k: r[k] for k in ('wspd', 'wgust', 'wdir', 'tair') if k in r}

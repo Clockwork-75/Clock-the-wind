@@ -16,4 +16,7 @@ jobs:
       - run: pip install --quiet numpy scipy pillow && python3 -u tools/build_relief.py
       - run: |
           git add -A data
-          git -c user.name=ctw-ci -c user.email=ci@users.noreply.github.com commit -qm "reljef: izrađene slike" && git push -q origin HEAD || echo bez promjene
+          git diff --cached --quiet && echo bez promjene && exit 0
+          git config user.name ctw-ci && git config user.email ci@users.noreply.github.com
+          git commit -qm "reljef: izrađene slike"
+          for i in 1 2 3; do git fetch -q --unshallow origin 2>/dev/null; git pull -q --rebase origin "$GITHUB_REF_NAME" && git push -q origin "HEAD:$GITHUB_REF_NAME" && exit 0; sleep 5; done; exit 1

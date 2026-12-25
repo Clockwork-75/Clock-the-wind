@@ -8,7 +8,7 @@ Pictures are in Web Mercator, so the app only has to stretch them.
 import functools, io, json, math, time, urllib.request, concurrent.futures as F
 import numpy as np
 from PIL import Image
-from scipy.ndimage import gaussian_filter, zoom as nzoom
+from scipy.ndimage import gaussian_filter, distance_transform_edt, zoom as nzoom
 URL = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'
 mx = lambda lon: (lon + 180) / 360
 my = lambda lat: (1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2
@@ -25,11 +25,13 @@ def photo(a):
     raise RuntimeError(f'S2 {a}: {err}')
 def colour(C, E):
     """the photograph as a light chart colour: brighter, greens and karst kept apart, high summits pale"""
-    c = np.clip(C / 255, .02, 1); l = c @ np.array([.3, .59, .11], np.float32)
-    L = np.interp(l, [.02, .10, .18, .28, .42, .6, 1], [.44, .57, .68, .78, .87, .94, 1]); hue = c / l[..., None]
-    rgb = L[..., None] * (1 + (hue - 1) * .85)
+    ix = distance_transform_edt(E <= 0, return_distances=False, return_indices=True) if (E <= 0).any() and (E > 0).any() else None
+    if ix is not None: C = C[ix[0], ix[1]]       # the sea takes the colour of the nearest land: no blue rim inside the coastline, and a small file
+    c = np.clip((C / 255 - np.array([.045, .055, .097])) * np.array([1.2, 1.12, 1.1]), .015, 1); l = c @ np.array([.3, .59, .11])      # the blue haze of the air is taken away: olive, sand and rock
+    L = np.interp(l, [.02, .10, .18, .28, .42, .6, 1], [.50, .60, .70, .79, .87, .94, 1]); hue = c / l[..., None]
+    rgb = L[..., None] * (1 + (hue - 1) * .68)
     hyp = np.stack([np.interp(E, [q[0] for q in STOPS], [q[1][k] for q in STOPS]) for k in range(3)], -1) / 255
-    return np.clip(rgb * .86 + hyp * .14, 0, 1) * 255
+    return np.clip(rgb * .82 + hyp * .18, 0, 1) * 255
 @functools.lru_cache(maxsize=3000)
 def tile(a):
     z, x, y = a

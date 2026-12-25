@@ -2,6 +2,7 @@
 // the buoys and stations support. Loaded only when the tab is opened; nothing is drawn on the chart until asked for.
 import * as X from './decision.js';
 import { distNm } from './geo.js';
+import { segmentHitsLand } from './landmask.js';
 
 const H1 = 3600000, COL = { Lijevo: '#ff5a52', Sredina: '#ffc93c', Desno: '#2fd07a' }, WAY = { Lijevo: 'lijevo', Sredina: 'sredinom', Desno: 'desno' };
 const ROSE = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
@@ -77,7 +78,7 @@ export function initDecision(c) {
   const hide = () => { layer.clearLayers(); layer.remove(); d.shown = -1; };
   function show(i) {
     hide(); const s = d.res.splits[i]; d.shown = i; c.closeSheet(); layer.addTo(map);
-    const way = s.options.map(o => [[s.D.lat, s.D.lon], ...(o.at ? [[o.at.lat, o.at.lon]] : []), ...o.track.filter(q => q.t > (o.at ? o.tD : s.D.t) + 60000).map(q => [q.lat, q.lon])]); map.fitBounds(way.flat(), { padding: [60, 90], animate: false });
+    const way = s.options.map(o => [...(o.at && state.mask && segmentHitsLand(state.mask, s.D.lat, s.D.lon, o.at.lat, o.at.lon) ? [] : [[s.D.lat, s.D.lon]]), ...(o.at ? [[o.at.lat, o.at.lon]] : []), ...o.track.filter(q => q.t > (o.at ? o.tD : s.D.t) + 60000).map(q => [q.lat, q.lon])]); map.fitBounds(way.flat(), { padding: [60, 90], animate: false });
     // the names stand outside of the lines: the left one to the left of the way, the right one to the right, the middle one further on; the time behind the start of the decision
     d.way = way; const px = q => map.latLngToContainerPoint(q), a = px([s.D.lat, s.D.lon]), z = px(way[0][way[0].length - 1]), l = Math.hypot(z.x - a.x, z.y - a.y) || 1, ux = (z.x - a.x) / l, uy = (z.y - a.y) / l, at = (x, y) => `left:${Math.round(x)}px;top:${Math.round(y)}px`;
     s.options.forEach((o, k) => { const p = way[k], C = COL[o.side], side = o.side === 'Lijevo' ? 1 : o.side === 'Desno' ? -1 : 0, along = q => { const e = px(q); return (e.x - a.x) * ux + (e.y - a.y) * uy; };

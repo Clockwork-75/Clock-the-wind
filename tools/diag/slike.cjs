@@ -3,7 +3,7 @@ const { chromium } = require('playwright'), H = 3600000;
 setTimeout(() => { console.log('VRIJEME ISTEKLO'); process.exit(1); }, 330000);
 const C = { palagruza: [1, [43.49, 16.4, 'Split'], [42.39, 16.26, 'Palagruža'], [43.49, 16.4, 'Split']], vis: [2, [43.49, 16.4, 'Split'], [43.08, 16.2, 'Vis']], jabuka: [4, [43.62, 15.55, 'Murter'], [43.09, 15.46, 'Jabuka'], [43.05, 16.0, 'Komiža']], kvarner: [1, [45.05, 13.6, 'Rovinj'], [44.5, 14.2, 'Susak'], [44.1, 14.85, 'Zadar']] };
 (async () => { const b = await chromium.launch();
-  for (const pair of [['palagruza', 'kvarner'], ['jabuka', 'vis']]) await Promise.all(pair.map(async (n, ix) => { const ph = !ix;
+  for (const pair of [['palagruza', 'vis']]) await Promise.all(pair.map(async (n, ix) => { const ph = !ix;
     const g = await b.newPage({ viewport: ph ? { width: 390, height: 844 } : { width: 1280, height: 860 }, deviceScaleFactor: ph ? 2 : 1, timezoneId: 'Europe/Zagreb' }), err = []; g.on('pageerror', e => err.push(e.message)); await g.addInitScript(() => localStorage.setItem('ctw.intro', 'off'));
     try {
       await g.goto('http://localhost:8097/'); await g.waitForFunction(() => window.ctw && ctw.state.set && ctw.state.set.models.length >= 5, null, { timeout: 60000 }); await g.waitForTimeout(4000);

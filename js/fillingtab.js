@@ -5,7 +5,7 @@ const H = 3600000, M = 60000, COL = { stigao: '#2fd07a', raste: '#ffc93c', slabi
 const N8 = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'], FULL = ['sjevera', 'sjeveroistoka', 'istoka', 'jugoistoka', 'juga', 'jugozapada', 'zapada', 'sjeverozapada'], TO = ['sjeveru', 'sjeveroistoku', 'istoku', 'jugoistoku', 'jugu', 'jugozapadu', 'zapadu', 'sjeverozapadu'];
 const i8 = d => Math.round(d / 45) % 8, r0 = x => Math.round(x), w1 = x => `${N8[i8(x[2] ?? 0)]} ${r0(x[1])}`, plus = x => `${x > 0 ? '+' : x < 0 ? '−' : '±'}${Math.abs(r0(x))}`;
 // from the comparison with 3 days of measurements at three open-sea buoys (22–25 December 2026): 1 h and half an hour before
-const PROOF = { n: 225, h60: 72, h30: 80, calls: 42, hit: 29, rises: 49, caught: 18 };
+const PROOF = { n: 225, h60: 72, h30: 79, calls: 44, hit: 30, rises: 49, caught: 20 };
 
 export function initFilling(c) {
   const { L, map, state, course, store, fmtTime, escH } = c, layer = L.layerGroup(), F = { plan: null, past: null, res: null, shown: false, clock: () => Date.now(), data: null };

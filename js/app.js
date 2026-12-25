@@ -143,7 +143,7 @@ function applyBasemap() {
     add(L.tileLayer.wms(EMODNET, { layers: 'emodnet:contours', format: 'image/png', transparent: true, pane: 'labels', maxZoom: 17 }));
     add(L.tileLayer.wms(EMODNET, { layers: 'coastlines', styles: '', format: 'image/png', transparent: true, pane: 'labels', maxZoom: 17 }));
   } else {
-    map.attributionControl.addAttribution(RSH ? 'Dubine © Geoscience Australia · Obala © OpenStreetMap · Mjerenja © Bureau of Meteorology · Modeli: Open-Meteo · Utrka: CYCA' : 'Dubine © EMODnet Bathymetry · Obala © GSHHG/OSM');
+    map.attributionControl.addAttribution(RSH ? 'Dubine © Geoscience Australia · Obala © OpenStreetMap · Mjerenja © Bureau of Meteorology · Modeli: Open-Meteo · Utrka: CYCA' : 'Dubine © EMODnet Bathymetry · Obala © GSHHG/OSM · Reljef: Copernicus EU-DEM, SRTM (Terrain Tiles)');
   }
   if (settings.seamarks) add(L.tileLayer('https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png', { pane: 'labels', maxZoom: 18, attribution: '© OpenSeaMap' }));
   document.body.dataset.basemap = state.basemap;

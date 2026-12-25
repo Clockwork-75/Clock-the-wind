@@ -668,8 +668,8 @@ export class ChartLayer {
     this.map = map; this.state = state;
     this.p = makeCanvasPane(map, 'chart', 240);
     // over the detailed online tiles (towns, roads): our relief multiplied into them
-    this.r = makeCanvasPane(map, 'relief', 220); this.r.pane.style.mixBlendMode = 'multiply'; this.r.pane.style.display = 'none';
-    map.on('zoomstart', () => { this.r.pane.style.opacity = 0; }); map.on('zoomend', () => { this.r.pane.style.opacity = ''; });
+    this.r = makeCanvasPane(map, 'relief', 220); this.r.pane.style.mixBlendMode = 'multiply'; this.r.pane.style.display = 'none'; this.r.pane.style.opacity = .88;
+    map.on('zoomstart', () => { this.r.pane.style.opacity = 0; }); map.on('zoomend', () => { this.r.pane.style.opacity = .88; });
     this.off = document.createElement('canvas');
     this.lut = new Uint8ClampedArray(256 * 4);
     for (let c = 0; c < 256; c++) {

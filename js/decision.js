@@ -39,7 +39,7 @@ export function findSplits(routes, mask) {
     let kd = best.k; while (kd > 0 && apart(kd - 1) > near) kd--; if (kd > 0) kd--;
     const all = rep.map(x => P[x][kd]), D = kd === 0 && apart(0) > near ? { lat: a.lat, lon: a.lon, t: Math.min(...legs.map(x => x[l][0].t)), s: 0, atStart: true } : { lat: all[0].lat, lon: all[0].lon, t: Math.min(...all.map(p => p.t)), s: S[kd] };
     const sides = G.length === 2 ? ['Lijevo', 'Desno'] : ['Lijevo', 'Sredina', 'Desno'];
-    const options = G.map((m, i) => { const r = rep[i], g = P[r][best.k]; return { side: sides[i], models: m.map(x => routes[x].id), rep: routes[r].id, gate: { lat: g.lat, lon: g.lon, t: g.t }, track: legs[r][l], tD: D.atStart ? 0 : P[r][kd].t }; });
+    const options = G.map((m, i) => { const r = rep[i], g = P[r][best.k]; return { side: sides[i], models: m.map(x => routes[x].id), rep: routes[r].id, gate: { lat: g.lat, lon: g.lon, t: g.t }, track: legs[r][l], tD: D.atStart ? 0 : P[r][kd].t, at: D.atStart ? null : { lat: P[r][kd].lat, lon: P[r][kd].lon } }; });
     out.push({ leg: l, from: a, to: b, L, gap: best.gap, D, options, t0: median(legs.map(x => x[l][0].t)), end: median(legs.map(x => x[l][x[l].length - 1].t)) });
   }
   return out.sort((x, y) => y.gap / Math.sqrt(y.L) - x.gap / Math.sqrt(x.L));

@@ -3,7 +3,7 @@ const { chromium } = require('playwright'), H = 3600000;
 setTimeout(() => { console.log('VRIJEME ISTEKLO'); process.exit(1); }, 330000);
 const C = { palagruza: [1, [43.49, 16.4, 'Split'], [42.39, 16.26, 'Palagruža'], [43.49, 16.4, 'Split']], vis: [2, [43.49, 16.4, 'Split'], [43.08, 16.2, 'Vis']], jabuka: [4, [43.62, 15.55, 'Murter'], [43.09, 15.46, 'Jabuka'], [43.05, 16.0, 'Komiža']], kvarner: [1, [45.05, 13.6, 'Rovinj'], [44.5, 14.2, 'Susak'], [44.1, 14.85, 'Zadar']] };
 (async () => { const b = await chromium.launch();
-  for (const pair of [['palagruza'], ['jabuka', 'vis'], ['kvarner']]) await Promise.all(pair.map(async (n, ix) => { const ph = !ix;
+  for (const pair of [['palagruza', 'kvarner'], ['jabuka', 'vis']]) await Promise.all(pair.map(async (n, ix) => { const ph = !ix;
     const g = await b.newPage({ viewport: ph ? { width: 390, height: 844 } : { width: 1280, height: 860 }, deviceScaleFactor: ph ? 2 : 1, timezoneId: 'Europe/Zagreb' }), err = []; g.on('pageerror', e => err.push(e.message)); await g.addInitScript(() => localStorage.setItem('ctw.intro', 'off'));
     try {
       await g.goto('http://localhost:8097/'); await g.waitForFunction(() => window.ctw && ctw.state.set && ctw.state.set.models.length >= 5, null, { timeout: 60000 }); await g.waitForTimeout(4000);
@@ -13,7 +13,7 @@ const C = { palagruza: [1, [43.49, 16.4, 'Split'], [42.39, 16.26, 'Palagruža'],
       console.log('REZ', n, 's', (Date.now() - w0) / 1000, await g.evaluate(() => { const r = ctw.decision.d.res; return r ? JSON.stringify({ modeli: r.models, safe: r.safe, splits: r.splits.map(s => ({ leg: s.leg, gap: +s.gap.toFixed(1), lead: +(s.lead || 0).toFixed(1), D: [s.D.lat.toFixed(2), s.D.lon.toFixed(2)], opt: s.options.map(o => o.side + ':' + o.models.map(m => m.replace(/.*_/, '')).join('+')), loss: s.loss.map(x => x.map(v => v == null ? null : +v.toFixed(1))), f: s.now && s.now.f, share: s.sum && s.sum.share.map(v => +v.toFixed(2)), exp: s.sum && s.sum.exp.map(v => +v.toFixed(1)), prije: s.past.length })) }) : 'nema'; }));
       console.log('TXT', n, (await g.evaluate(() => document.querySelector('#tab-decision').innerText)).replace(/\n+/g, ' / ')); await shot(1);
       await g.evaluate(() => { const e = document.querySelector('.dcm'); if (e) e.scrollIntoView(); }); await g.waitForTimeout(300); await shot(2);
-      if (await g.evaluate(() => { const e = document.querySelector('[data-show]'); if (e) e.click(); return !!e; })) { await g.waitForTimeout(3000); await shot(3); }
+      if (await g.evaluate(() => { const e = document.querySelector('[data-show]'); if (e) e.click(); return !!e; })) { await g.waitForTimeout(3000); await shot(3); console.log('KOPNO', n, await g.evaluate(async () => { const { segmentHitsLand } = await import('./js/landmask.js'), out = []; for (let i = 0; i < ctw.decision.d.res.splits.length; i++) { ctw.decision.d.shown = -1; ctw.fn.openSheet('decision'); await new Promise(k => setTimeout(k, 1200)); document.querySelector(`[data-show="${i}"]`).click(); await new Promise(k => setTimeout(k, 300)); ctw.decision.d.way.forEach((w, k) => out.push([i, k, w.slice(1).filter((q, j) => segmentHitsLand(ctw.state.mask, w[j][0], w[j][1], q[0], q[1])).length, w.length - 1].join(':'))); } return out.join(' '); })); }
     } catch (e) { err.push('PAD ' + e.message.slice(0, 200)); }
     console.log('ERR', n, JSON.stringify(err)); await g.close(); }));
   await b.close(); process.exit(0); })();

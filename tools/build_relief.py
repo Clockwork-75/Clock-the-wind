@@ -82,20 +82,22 @@ def level(z, w, s, e, n, dist, ex_, q):
     with F.ThreadPoolExecutor(24) as ex: R = [r for r in ex.map(one, L) if r]
     info.setdefault('tiles', {})[str(z)] = [[r[0], r[1]] for r in R]; print('razina', z, len(L), '→', len(R), 'pločica', sum(r[2] for r in R) // 1024, 'kB', flush=True)
 level(6, 5.5, 34.5, 27.5, 48.0, 1e8, 2.4, 70)
-level(8, 12.0, 41.3, 19.6, 45.95, 120, 1.3, 72)
-level(9, 13.0, 41.8, 19.5, 45.9, 45, 1.12, 70)
-level(10, 13.3, 41.8, 19.3, 45.85, 14, .95, 64)
+level(8, 12.0, 41.3, 19.6, 45.95, 150, 1.3, 80)
+level(9, 12.6, 41.6, 19.6, 45.95, 70, 1.12, 80)
+level(10, 13.2, 41.75, 19.4, 45.9, 28, .95, 78)
 # ---- seabed: the original survey grid, light from the north-west; two scales, so both the shelf edges and the small rocks and canals show
 W, S, E_, N = 12.0, 41.6, 19.9, 46.0; R = 960      # 1/16 minute
 def wcs(t):
     w, s, e, n = t
-    u = f'https://ows.emodnet-bathymetry.eu/wcs?service=WCS&version=1.0.0&request=GetCoverage&coverage=emodnet:mean&crs=EPSG:4326&BBOX={w:.6f},{s:.6f},{e:.6f},{n:.6f}&format=image/tiff&interpolation=nearest&resx={1/R:.10f}&resy={1/R:.10f}'
+    u = f'https://ows.emodnet-bathymetry.eu/wcs?service=WCS&version=2.0.1&request=GetCoverage&coverageId=emodnet__mean&subset=Lat({s:.6f},{n:.6f})&subset=Long({w:.6f},{e:.6f})&format=image/tiff'
     for k_ in range(4):
         try:
             with urllib.request.urlopen(u, timeout=90) as r: b = r.read()
             return t, np.asarray(Image.open(io.BytesIO(b)), np.float32)
         except Exception as ex_: time.sleep(3); er = ex_
-    raise RuntimeError(f'EMODnet {t}: {er} {b[:300] if "b" in dir() else ""}')
+    raise RuntimeError(f'EMODnet {t}: {er} {b[-400:] if "b" in dir() else ""}')
+cap = urllib.request.urlopen('https://ows.emodnet-bathymetry.eu/wcs?service=WCS&version=2.0.1&request=GetCapabilities', timeout=60).read().decode('utf8', 'replace')
+import re; print('EMODnet slojevi', re.findall(r'CoverageId>([^<]+)', cap)[:80], flush=True)
 nr, nc = round((N - S) * R), round((E_ - W) * R); D = np.full((nr, nc), np.nan, np.float32); st = 1.1; T = []
 y = S
 while y < N - 1e-9:
@@ -104,7 +106,9 @@ while y < N - 1e-9:
     y += st
 with F.ThreadPoolExecutor(4) as ex:
     for (w, s, e, n), a in ex.map(wcs, T):
-        r0, c0 = round((N - n) * R), round((w - W) * R); h, v = min(a.shape[0], nr - r0), min(a.shape[1], nc - c0); D[r0:r0 + h, c0:c0 + v] = a[:h, :v]
+        r0, c0, r1, c1 = round((N - n) * R), round((w - W) * R), min(nr, round((N - s) * R)), min(nc, round((e - W) * R)); h, v = r1 - r0, c1 - c0
+        if r0 == 0 and c0 == 0: print('EMODnet komad', a.shape, 'očekivano', (h, v))
+        D[r0:r1, c0:c1] = a[np.ix_(((np.arange(h) + .5) / h * a.shape[0]).astype(int), ((np.arange(v) + .5) / v * a.shape[1]).astype(int))]
 bad = ~np.isfinite(D) | (D > 0) | (D < -6000); print('EMODnet', D.shape, 'kopno/bez podatka', round(bad.mean(), 3), 'najdublje', D[~bad].min(), flush=True)
 ix = distance_transform_edt(bad, return_distances=False, return_indices=True); D = D[ix[0], ix[1]]      # under the land: the nearest depth, no false cliffs at the coast
 from scipy.ndimage import map_coordinates

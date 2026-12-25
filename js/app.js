@@ -169,7 +169,7 @@ function updateLandDetail() {
     detailLayers.forEach(l => map.removeLayer(l)); detailLayers = [];
     if (on) {
       const attr = '© Esri, HERE, Garmin, © OpenStreetMap';
-      const base = L.tileLayer(d.base, { maxZoom: 19, maxNativeZoom: d.maxNative || 19, attribution: attr }); detailReady = false; let got = 0;
+      const base = L.tileLayer(d.base, { maxZoom: 19, maxNativeZoom: d.maxNative || 19, attribution: photo ? '© Esri, Maxar, Earthstar Geographics' : attr, className: photo ? 'ctw-photo' : '', ...(photo && L.Browser.retina ? { tileSize: 128, zoomOffset: 1, maxNativeZoom: 17 } : {}) }); detailReady = false; let got = 0;
       // until the tiles are really here (weak signal: maybe never) the land keeps our own relief
       base.on('tileload', () => { got++; }); base.on('load', () => { if (got && !detailReady && detailLayers.includes(base)) { detailReady = true; updateLandDetail(); } });
       detailLayers.push(base.addTo(map));

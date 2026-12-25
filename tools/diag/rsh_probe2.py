@@ -1,5 +1,5 @@
 import subprocess, sys
-subprocess.run([sys.executable, '-m', 'venv', '/tmp/v2']); subprocess.run(['/tmp/v2/bin/pip', 'install', '-q', 'omfiles', 'fsspec', 'aiohttp', 'requests', 'numpy'])
+subprocess.run([sys.executable, '-m', 'venv', '/tmp/v2']); subprocess.run(['/tmp/v2/bin/pip', 'install', '-q', 'omfiles', 's3fs', 'numpy'])
 open('/tmp/o.py', 'w').write(r'''
 import time, json, urllib.request, numpy as np, fsspec
 from omfiles import OmFileReader as R
@@ -10,7 +10,7 @@ def run(a):
     try:
         j = json.load(urllib.request.urlopen(B + f'data_spatial/{m}/latest.json')); rt = j['reference_time']; T = j['valid_times'][30]
         u = B + f"data_spatial/{m}/{rt[:10].replace('-', '/')}/{rt[11:13]}{rt[14:16]}Z/{T[:13]}{T[14:16]}.om"; t0 = time.time()
-        fs = fsspec.filesystem('https'); r = R.from_fsspec(fs, u); c = r.get_child_by_name(v); o = f'{m} open {time.time() - t0:.2f}s shape {c.shape} chunks {c.chunks} scale {c.scale_factor} vars {[x for x in j["variables"] if any(k in x for k in ("precip", "temp", "cape", "humid", "dew", "rain", "light"))]}'
+        fs = fsspec.filesystem('s3', anon=True); r = R.from_fsspec(fs, u.replace(B, 'openmeteo/')); c = r.get_child_by_name(v); o = f'{m} open {time.time() - t0:.2f}s shape {c.shape} chunks {c.chunks} scale {c.scale_factor} vars {[x for x in j["variables"] if any(k in x for k in ("precip", "temp", "cape", "humid", "dew", "rain", "light"))]}'
         t0 = time.time(); a = c[sl]; o += f'\n   read {a.shape} {time.time() - t0:.2f}s min {np.nanmin(a):.1f} max {np.nanmax(a):.1f} nan {np.isnan(a).mean():.2f} | {j["valid_times"][-1]} {len(j["valid_times"])}'
         return o
     except Exception as e: return m + ' ERR ' + repr(e)[:300]

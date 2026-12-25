@@ -634,3 +634,22 @@ body[data-view="sun"] .tl-time { font-size: 20px; font-weight: 800; }
 body[data-view="sun"] .tl-info, body[data-view="sun"] #obsCard { font-size: 13.5px; }
 body[data-view="sun"] .obsm { font-size: 14px; font-weight: 800; text-shadow: 0 0 2px #000, 0 0 2px #000, 0 0 3px #000, 0 0 4px #000; }
 body[data-view="sun"] .obsm svg { width: 32px; height: 32px; }
+
+/* ---------- 7.7: "Poslije" – analysis after the race ---------- */
+#tab-debrief .dbb { flex-wrap: wrap; justify-content: flex-start; gap: 8px; }
+#tab-debrief label.btn { cursor: pointer; }
+.dbk { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 12px 0 6px; }
+.dbk div { background: rgba(255,255,255,.06); border-radius: 10px; padding: 8px 6px; text-align: center; }
+.dbk b { display: block; font-size: 16px; white-space: nowrap; }
+.dbk small, .dbc small { color: var(--muted); font-size: 11px; }
+.dbv { margin: 8px 0; padding-left: 18px; line-height: 1.45; } .dbv li { margin: 4px 0; }
+.dbc svg { width: 100%; display: block; margin: 2px 0 6px; }
+#tab-debrief svg text { font-size: 8.5px; fill: var(--muted); }
+#tab-debrief svg .g { stroke: #ffffff1f; fill: none; stroke-width: .8; } #tab-debrief svg .r { stroke: #ffffff70; stroke-width: 1; }
+#tab-debrief svg .a { fill: none; stroke: #59d4ff; stroke-width: 2; } #tab-debrief svg .b { fill: none; stroke: #ffb547; stroke-width: 2; }
+#tab-debrief svg.pol { display: block; width: min(100%, 260px); margin: 0 auto; }
+#tab-debrief svg .p0 { fill: none; stroke: #c8d2de; stroke-width: 1.6; stroke-dasharray: 5 4; } #tab-debrief svg .p1 { fill: none; stroke: #59d4ff; stroke-width: 2.4; } #tab-debrief svg .d { fill: #ffb547; opacity: .55; }
+#tab-debrief .seg { overflow-x: auto; }
+.k { display: inline-block; width: 18px; border-top: 2px dashed #c8d2de; vertical-align: middle; margin-right: 4px; } .k1 { border-top: 3px solid #59d4ff; }
+table.dbt { width: 100%; border-collapse: collapse; font-size: 13px; margin: 8px 0; } .dbt th { color: var(--muted); font-weight: 600; text-align: right; padding: 4px; } .dbt td { text-align: right; padding: 5px 4px; border-top: 1px solid var(--line); } .dbt td:first-child, .dbt th:first-child { text-align: left; }
+.tabs { scroll-padding: 0 52px 0 8px; }

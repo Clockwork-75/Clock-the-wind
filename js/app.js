@@ -767,6 +767,21 @@ function updateModePill() {
   el.title = race ? 'Regata aktivna – klikni za samo prognozu' : 'Samo prognoza – klikni za regatu (staza, bove, routing)';
   el.classList.toggle('race', race);
 }
+// "Poslije": the analysis of a finished race and the boat's real polar – its code is read only when the tab is opened
+let debriefUi = null;
+async function openDebrief() {
+  try {
+    if (!debriefUi) {
+      $('#tab-debrief').innerHTML = '<div class="note">Učitavam…</div>';
+      const { initDebrief } = await import('./debrieftab.js');
+      debriefUi = initDebrief({ L, map, state, course, gps, kv, toast, fmtTime, escH, settings, saveSettings, modelById, getWorkers, marksForRouting, armDelete, tag: tackTag, boats: () => boats,
+        routeOpts: () => ({ tackPenaltySec: settings.tackPenaltySec, gybePenaltySec: settings.gybePenaltySec, dtMin: settings.dtMin, useCurrents: settings.useCurrents, wavePenalty: false, sails: sailSetOf(state.boat) }),
+        addBoat: async b => { boats = boats.filter(x => x.id !== b.id); boats.push(b); await saveBoats(); state.boat = null; selectBoat(b.id); } });
+      window.ctw.debrief = debriefUi;
+    }
+    await debriefUi.render();
+  } catch (e) { noteErr(e); toast('Analiza se nije otvorila: ' + e.message, 5000); }
+}
 let raceUi = null;   // Clock the RSH: fleet, rankings, comparisons (js/racetab.js)
 function openSheet(tab) {
   cancelAreaPick();   // never leave a half-done "Odaberi na karti" waiting for the second corner
@@ -774,8 +789,9 @@ function openSheet(tab) {
   if (['course', 'routing', 'compare', 'race'].includes(tab) && settings.mode !== 'race') setMode('race');
   $('#sheet').classList.remove('hidden');
   $$('.tabs [data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
+  const tb = $$('.tabs [data-tab]').find(b => b.dataset.tab === tab); if (tb) tb.scrollIntoView({ block: 'nearest', inline: 'nearest' });   // not half hidden behind the ✕
   $$('.tabbody').forEach(b => b.classList.toggle('on', b.id === 'tab-' + tab));
-  ({ course: renderCourseTab, routing: renderRoutingTab, compare: renderCompareTab, analysis: renderAnalysisTab, data: renderDataTab, settings: renderSettingsTab, race: () => raceUi && raceUi.render(), acc: () => accUi && accUi.render() })[tab]();
+  ({ course: renderCourseTab, routing: renderRoutingTab, compare: renderCompareTab, analysis: renderAnalysisTab, data: renderDataTab, settings: renderSettingsTab, race: () => raceUi && raceUi.render(), acc: () => accUi && accUi.render(), debrief: openDebrief })[tab]();
 }
 $$('.tabs [data-tab]').forEach(b => b.onclick = () => openSheet(b.dataset.tab));
 // 7.2: closing the panel no longer ends "add marks" – the floating bar on the map stays until "Gotovo"
@@ -2579,7 +2595,7 @@ function windOfRoute() {
 function viewCheck() {
   const st = state, s = st.set, H = 3600000, L = [];
   L.push(`GPS: ${gps.status()}${gps.fix ? ` ±${Math.round(gps.fix.acc)} m` : ''} · primljeno ${gps.count}, odbačeno ${gps.rejected} · trag ${gps.track.length}`);
-  L.push(`Verzija 7.6 · izvor ${s ? s.source || s.quality : '–'} · paket izrađen ${s && s.created ? fmtTime(+s.created) : '–'}`);
+  L.push(`Verzija 7.7 · izvor ${s ? s.source || s.quality : '–'} · paket izrađen ${s && s.created ? fmtTime(+s.created) : '–'}`);
   if (!s || !st.wind) { L.push('Nema prognoze na karti'); return L; }
   const f = st.wind, ft = f.times, step = ft.length > 1 ? (ft[1] - ft[0]) / H : 0;
   L.push(`Karta: ${modelById(st.modelId).name} (${st.modelId}) · sloj ${st.layer} · polje je model iz paketa: ${s.fields[st.modelId] === f ? 'da' : 'NE'}`);
@@ -2854,7 +2870,7 @@ function renderSettingsTab() {
     <button id="introPlay" class="btn block">Pokaži animaciju</button>
     <button id="viewCheck" class="btn block">Provjera prikaza</button>
     <div id="viewCheckOut" class="note" style="white-space:pre-line;user-select:text;-webkit-user-select:text"></div>
-    <div class="note">${RSH ? "Clock the RSH 1.0" : "Verzija 7.6"} · Instaliraj: Safari → Dijeli → „Dodaj na početni zaslon" (iPhone/iPad) ili Safari → Datoteka → „Dodaj u Dock" (Mac).</div>
+    <div class="note">${RSH ? "Clock the RSH 1.0" : "Verzija 7.7"} · Instaliraj: Safari → Dijeli → „Dodaj na početni zaslon" (iPhone/iPad) ili Safari → Datoteka → „Dodaj u Dock" (Mac).</div>
     <h3>Obriši ClockW modele</h3>
     <div id="cwDelBox">${cwDeleteHtml()}</div>
     <h3>Obriši sve</h3>

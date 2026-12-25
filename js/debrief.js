@@ -120,10 +120,10 @@ export function analyse({ pts, field, instr, polar, marine, marks, t0, t1, trust
   }
   // the model's direction corrected with the tacks (upwind they show it within a few degrees); between them smoothly
   let corr = null;
-  const T = M.filter(m => m.kind === 'tack' && Math.abs(m.shift) <= 35);
+  const T = M.filter(m => (m.kind === 'tack' || m.kind === 'gybe') && Math.abs(m.shift) <= 35), wt = m => m.kind === 'tack' ? 1 : 0.6;   // downwind the two angles are less equal
   if (trustDir && !instr && T.length >= 2) {
     const all = median(T.map(m => m.shift)), ok = T.filter(m => Math.abs(m.shift - all) <= 15);
-    if (ok.length >= 2) corr = { deg: median(ok.map(m => m.shift)), n: ok.length, at: t => { let a = 0, w = 0; for (const m of ok) { const k = Math.exp(-Math.pow((t - m.t) / 2400000, 2) / 2); a += k * m.shift; w += k; } const g = 0.35; return (a + g * all) / (w + g); } };
+    if (ok.length >= 2) corr = { deg: median(ok.map(m => m.shift)), n: ok.length, at: t => { let a = 0, w = 0; for (const m of ok) { const k = wt(m) * Math.exp(-Math.pow((t - m.t) / 2400000, 2) / 2); a += k * m.shift; w += k; } const g = 0.35; return (a + g * all) / (w + g); } };
   }
   const mt = M.map(m => m.t), busy = t => mt.some(x => t > x - 45000 && t < x + 105000);
   for (const p of S) {

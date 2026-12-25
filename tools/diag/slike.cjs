@@ -9,3 +9,4 @@ const V = { jadran6: [[43.6, 15.9], 6.75], dalm8: [[43.6, 15.9], 8], sibenik10: 
     for (const [n, [ll, z]] of Object.entries(V)) { if (d === 'dk' && n !== 'hvar11' && n !== 'sibenik10') continue; await g.evaluate(([a, z]) => ctw.map.setView(a, z, { animate: false }), [ll, z]); await g.waitForTimeout(4000); const j = await g.screenshot({ type: 'jpeg', quality: 70 }); console.log(`SLIKA ${k}-${d}-${n} ${j.toString('base64')}`); }
     console.log(k, d, 'ERR', JSON.stringify(err)); })));
   await b.close(); })();
+// 1798207283

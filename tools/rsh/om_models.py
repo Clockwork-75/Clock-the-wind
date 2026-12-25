@@ -1,7 +1,7 @@
 # Clock the RSH – one weather model for the Sydney–Hobart waters from Open-Meteo's open data on S3 (CC BY 4.0): native
 # resolution, only the needed blocks of every hourly .om file are read. Written for build_package.mjs in the same 'CTWN'
 # format as tools/cloud/icon_native.py (south row first).   om_models.py <model> <t0 ms> <t1 ms> <s> <n> <w> <e> <out>
-import sys, json, struct, time, threading, urllib.request, datetime as dt, bz2
+import sys, json, struct, time, urllib.request, datetime as dt, bz2
 import numpy as np
 from omfiles import OmFileReader as R
 from concurrent.futures import ThreadPoolExecutor
@@ -10,12 +10,13 @@ B = 'https://openmeteo.s3.amazonaws.com/data_spatial/'; T0 = time.time()
 log = lambda *a: print(M, f'{time.time() - T0:.0f}s', *a, file=sys.stderr, flush=True)
 class Http:
     """The little of fsspec that omfiles needs, over pooled HTTPS. The names and offsets of the variables stand at the end of
-    the file: that tail is fetched once, otherwise the search for one variable costs a request for every other one."""
-    TAIL = 131072
+    the file: that tail is fetched once, otherwise the search for one variable costs a request for every other one. The
+    values are asked for chunk by chunk (ECMWF: 500 × 700 bytes side by side), so every miss reads a whole block ahead."""
+    TAIL = 131072; AHEAD = 262144
     def __init__(self, base='https://openmeteo.s3.amazonaws.com/', pool=None):
         import urllib3
         self.b = base; self.p = pool or urllib3.PoolManager(num_pools=2, maxsize=80, block=True, timeout=urllib3.Timeout(connect=10, read=30), retries=urllib3.Retry(5, backoff_factor=.3, status_forcelist=(429, 500, 502, 503)))
-        self.n = 0; self.bytes = 0; self.tail = {}; self.lock = threading.Lock()
+        self.n = 0; self.bytes = 0; self.tail = {}; self.blk = {}
     def _get(self, path, rng):
         q = self.p.request('GET', self.b + path.removeprefix('openmeteo/'), headers={'Range': 'bytes=' + rng}); self.n += 1; self.bytes += len(q.data)
         if q.status != 206: raise IOError(f'{q.status} {path} {rng}')
@@ -25,12 +26,16 @@ class Http:
         if t is None:
             q = self._get(path, f'-{self.TAIL}'); size = int(q.headers['Content-Range'].split('/')[1]); t = self.tail[path] = (size, size - len(q.data), q.data)
         return t
-    def drop(self, path): self.tail.pop(path, None)
+    def drop(self, path): self.tail.pop(path, None); self.blk.pop(path, None)
     def size(self, path): return self._tail(path)[0]
     def info(self, path, **k): return {'name': path, 'size': self.size(path), 'type': 'file'}
     def cat_file(self, path, start=None, end=None, **k):
         size, a, buf = self._tail(path); start = start or 0; end = size if end is None else end
-        return buf[start - a:end - a] if start >= a else self._get(path, f'{start}-{end - 1}').data
+        if start >= a: return buf[start - a:end - a]
+        bl = self.blk.setdefault(path, [])
+        for b, d in bl:
+            if b <= start and end <= b + len(d): return d[start - b:end - b]
+        d = self._get(path, f'{start}-{min(size, max(end, start + self.AHEAD)) - 1}').data; bl.append((start, d)); return d[:end - start]
 fs = Http()
 IDX = {}   # where a variable stood in the previous file: the order hardly ever changes
 def child(r, src, k):

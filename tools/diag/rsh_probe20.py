@@ -1,16 +1,14 @@
-# how old the official positions are: the live status and the 10-minute snapshots, every 20 s; the track; names by entry
-import json, urllib.request, time, datetime as D
-UA = {'User-Agent': 'ClockTheRSH/1.0 (non-commercial)'}; B = 'https://feeds.cycaracing.com/v2/races/199/'; W = {19336: 'Loyal', 19360: 'InfoTrack', 18897: 'Palm Beach XI'}
+# the order of the leaders in every official snapshot since the start, when each was published, and the names
+import json, urllib.request, time, concurrent.futures as cf, datetime as D
+UA = {'User-Agent': 'ClockTheRSH/1.0 (non-commercial)'}; B = 'https://feeds.cycaracing.com/v2/races/199/'; W = {19336: 'Loyal', 19360: 'Info', 18897: 'Palm'}
 def get(u):
-    try: r = urllib.request.urlopen(urllib.request.Request(B + u, headers=UA), timeout=15); return json.loads(r.read()), dict(r.headers)
-    except Exception as e: return repr(e)[:120], {}
-now = lambda: time.strftime('%H:%M:%S', time.gmtime())
-def show(j): return [(W[x['raceEntryId']], x['raceTime'][11:], x['position']['latitude'], x['position']['longitude'], x['position']['speedOverGround'], round(x['position']['distanceToGo'], 2)) for x in j if x['raceEntryId'] in W] if isinstance(j, list) else j
-for i in range(4):
-    j, h = get('at/live/status'); print(now(), 'live', show(j), {k: v for k, v in h.items() if k.lower() in ('date', 'age', 'cache-control', 'last-modified', 'expires', 'x-cache')})
-    if i < 3: time.sleep(15)
-L = D.datetime.utcnow() + D.timedelta(hours=11)
-for m in range(0, 50, 10):
-    q = L - D.timedelta(minutes=m); s = q.strftime('%Y%m%d%H') + '%02d' % (q.minute // 10 * 10); print('snimka', s, show(get('at/%s/status' % s)[0]))
-for e in W: t = get('entries/%s/track/at/live' % e)[0]; print('trag', W[e], len(t), [(p.get('raceTime') or p.get('positionTime') or p.get('time'), p['latitude'], p['longitude'], p['speedOverGround'], p['distanceToGo']) for p in t[-3:]] if isinstance(t, list) else t, sorted(t[-1]) if isinstance(t, list) and e == 19360 else '')
-for u in ('entries', '', 'categories/1154/entries'): j = get(u)[0]; print(u or 'utrka', json.dumps([x for x in j if any(n in json.dumps(x) for n in ('InfoTrack', 'Tribe', 'Palm Beach'))][:4] if isinstance(j, list) else j)[:900])
+    try: r = urllib.request.urlopen(urllib.request.Request(B + u, headers=UA), timeout=15); return json.loads(r.read()), r.headers.get('Last-Modified', '')[17:25]
+    except Exception as e: return repr(e)[:80], ''
+print('sada', time.strftime('%H:%M:%S', time.gmtime())); s0 = D.datetime(2026, 12, 26, 13, 0); n = int((time.time() - 1798250400) // 600) + 1; T = [(s0 + D.timedelta(minutes=10 * i)) for i in range(n)]
+with cf.ThreadPoolExecutor(4) as ex: R = list(ex.map(lambda t: get('at/%s/status' % t.strftime('%Y%m%d%H%M')), T))
+for t, (j, m) in zip(T, R):
+    if not isinstance(j, list): print(t.strftime('%H:%M'), j); continue
+    x = {W[e['raceEntryId']]: e for e in j if e['raceEntryId'] in W}; pl = lambda e: next((c['catPlace'] for c in e['categories'] if c['name'] == 'Line Honours'), None)
+    print((t - D.timedelta(hours=10)).strftime('%H:%M'), 'CET objavljeno', m, 'UTC', ' '.join('%s %s. %.1f/%s' % (k, pl(x[k]), x[k]['position']['distanceToGo'], x[k]['position']['speedOverGround']) for k in ('Palm', 'Loyal', 'Info') if k in x))
+N = {b['entry']: b['name'] for b in json.load(open('../../rsh/data/fleet.json'))['boats'] if b.get('entry')}; E = get('entries')[0]
+print('IMENA', [(N.get(e['raceEntryId']), e['name']) for e in E if (N.get(e['raceEntryId']) or '').lower().replace(' ', '') != e['name'].lower().replace(' (dh)', '').replace(' ', '')])

@@ -23,13 +23,13 @@ C = sorted(cells); print('snimki', len(T), 'redova', len(rows), 'točaka', len(C
 def ask(m):
     out = []
     for i in range(0, len(C), 60):
-        q = C[i:i + 60]; p = f"?latitude={','.join(str(a * .125) for a, b in q)}&longitude={','.join(str(b * .125) for a, b in q)}&start_date=2026-12-26&end_date=2026-12-27&timeformat=unixtime&wind_speed_unit=kn&cell_selection=sea"
+        q = C[i:i + 60]; p = f"?latitude={','.join(str(a * .125) for a, b in q)}&longitude={','.join(str(b * .125) for a, b in q)}&start_date=2026-12-26&end_date=2026-12-28&timeformat=unixtime&wind_speed_unit=kn&cell_selection=sea"
         j = get(('https://marine-api.open-meteo.com/v1/marine' + p + '&hourly=ocean_current_velocity,ocean_current_direction,wave_height') if m == 'cur' else ('https://api.open-meteo.com/v1/forecast' + p + f'&hourly=wind_speed_10m,wind_direction_10m&models={m}'))
         if isinstance(j, str): print(m, i, j); return m, None
         for x in j if isinstance(j, list) else [j]: h = x['hourly']; out.append([h['ocean_current_velocity'], h['ocean_current_direction'], h['wave_height']] if m == 'cur' else [h['wind_speed_10m'], h['wind_direction_10m']])
         if i == 0: print(m, (j[0] if isinstance(j, list) else j)['hourly_units'])
     return m, out
 with cf.ThreadPoolExecutor(3) as ex:
-    for m, o in ex.map(ask, ['ecmwf_ifs', 'ecmwf_ifs025', 'ukmo_global_deterministic_10km', 'gfs_global', 'icon_global', 'cur']): W[m] = o
+    for m, o in ex.map(ask, ['ecmwf_ifs', 'ecmwf_ifs025', 'ukmo_global_deterministic_10km', 'cur']): W[m] = o
 z = base64.b85encode(zlib.compress(json.dumps({'rows': rows, 'cells': C, 'wind': W}, separators=(',', ':')).encode(), 9)).decode(); print('duljina', len(z))
 for i in range(0, len(z), 8000): print('P1 ' + z[i:i + 8000])

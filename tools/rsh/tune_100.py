@@ -19,7 +19,7 @@ REST = {
     'InfoTrack': [[-0.6, 0.5, -0.6, -0.4, 0], [-2.3, -2.5, -1.7, -1.2, -0.5], [1.1, -0.8, -1.7, -2.1, -2.0], [2.0, -0.5, -3.8, -3.9, -3.6]],
     'Palm Beach XI': [[-1.9, -2.6, -3.0, -2.5, -2.5], [-0.8, 2.0, 2.0, -2.1, -2.2], [-0.3, 2.0, 2.0, -2.1, -2.1], [0.1, -1.7, -2.6, -1.9, -2.0]],
     'Wild Thing 100': [[-10.0, -9.6, -9.1, -8.1, -8.8], [-9.8, -9.5, -8.9, -8.2, -8.2], [-10.3, -9.7, -9.1, -8.5, -8.1], [-10.1, -10.0, -9.5, -8.9, -8.0]]}
-NOTE = {'Loyal': 'izmjereno iz utrka 2018.–2026.', 'InfoTrack': 'izmjereno iz utrka 2017.–2026.', 'Wild Thing 100': 'izmjereno iz utrka 2023.–2026.', 'Palm Beach XI': 'mjereno prije preinaka, bok 10–17 kn procjena'}
+NOTE = {'Tribeca Loyal': 'izmjereno iz utrka 2018.–2026.', 'InfoTrack': 'izmjereno iz utrka 2017.–2026.', 'Wild Thing 100': 'izmjereno iz utrka 2023.–2026.', 'Palm Beach XI': 'mjereno prije preinaka, bok 10–17 kn procjena'}
 def lerp(xs, ys, x):
     if x <= xs[0]: return ys[0]
     if x >= xs[-1]: return ys[-1]
@@ -33,7 +33,7 @@ def scale(p, S):   # the same angles for all, or the router would read another V
     return {'tws': TWS, 'beatAngle': p['beatAngle'], 'gybeAngle': p['gybeAngle'], 'beatVMG': [v * f(45, w) for v, w in zip(p['beatVMG'], TWS)], 'runVMG': [v * f(140, w) for v, w in zip(p['runVMG'], TWS)],
             'table': [{'twa': r['twa'], 'bsp': [v * f(r['twa'], w) for v, w in zip(r['bsp'], TWS)]} for r in p['table']]}
 def tune(F):
-    P = F['polars']; L = scale(resample(P[SRC]), LOYAL); Q = {'Loyal': L, **{n: scale(L, S) for n, S in REST.items()}}
+    P = F['polars']; L = scale(resample(P[SRC]), LOYAL); Q = {'Tribeca Loyal': L, **{n: scale(L, S) for n, S in REST.items()}}
     for n, q in Q.items():
         for k, d in (('beatVMG', 3), ('runVMG', 3), ('beatAngle', 2), ('gybeAngle', 2)): q[k] = [round(x, d) for x in q[k]]
         for r in q['table']: r['bsp'] = [round(x, 3) for x in r['bsp']]

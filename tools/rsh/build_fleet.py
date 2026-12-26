@@ -25,7 +25,7 @@ X = {
  '52566': ('Alive', 'Reichel/Pugh 66', cert('AUS/AUS52566') or cert('AUS/52566'), 'o', 1, 4.6),
  'AUT1': ('Cockatoo', 'Volvo Open 70', cert('AUS/ITA70'), 'k', 1, 4.5), 'ITA70': ('Ichi Ban', 'Volvo Open 70', cert('AUS/ITA70'), 'o', 1, 4.5),
  'SYD1000': ('InfoTrack', 'Juan K 100 (ex LawConnect)', cert('AUS/HKG2276'), 'p', 1.0, 5.5),
- 'CAY007': ('Loyal', 'VPLP/Verdier 100 (ex Comanche)', cert('AUS/HKG2276'), 'p', 1.05, 6.8),
+ 'CAY007': ('Tribeca Loyal', 'VPLP/Verdier 100 (ex Comanche)', cert('AUS/HKG2276'), 'p', 1.05, 6.8),
  'AUS10': ('Moneypenny', 'Reichel/Pugh 69', cert('AUS/AUS10'), 'o', 1, 4.6), 'AUS98888': ('No Limit', 'Reichel/Pugh 63', cert('AUS/98888'), 'o', 1, 4.4),
  'AUS72': ('URM Group', 'Reichel/Pugh Maxi 72', cert('AUS/AUS72'), 'o', 1, 5.3), 'AUS1001': ('Wild Thing 100', 'Super Maxi', cert('AUS/525100'), 'p', 0.98, 5.4),
  'AUS100': ('Palm Beach XI', 'Reichel/Pugh 100 (ex Wild Oats XI)', cert('AUS/AUS10001'), 'o', 1, 5.9),

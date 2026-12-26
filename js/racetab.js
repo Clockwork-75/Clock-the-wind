@@ -62,7 +62,9 @@ export function initRace(A) {
     R.busy = true; if (open()) render();
     const t = R.t, a = live() ? null : T();
     try {
-      const [s, p, irc, lh] = await Promise.all([a == null ? RC.loadStatus(R.race, null) : statusAt(a), statusAt(Math.max(R.race.start, T() - R.win * H)).catch(() => null),
+      const first = a == null ? RC.loadStatus(R.race, null) : statusAt(a);
+      // the window of the averages ends at the last positions (they are 2–12 minutes old), not at this minute: otherwise "Ø 1 h" was up to a fifth too low
+      const [s, p, irc, lh] = await Promise.all([first, first.then(x => statusAt(Math.max(R.race.start, x.t - R.win * H))).catch(() => null),
         RC.loadResults(R.race, R.race.irc, a).catch(() => null), R.names.size && R.race.id === R.namesOf ? null : RC.loadResults(R.race, R.race.lh, a).catch(() => null)]);
       if (my !== seq || t !== R.t) return;
       // after the race the tracker goes quiet: the last picture that had positions
@@ -117,7 +119,7 @@ export function initRace(A) {
     const own = R.race.id === 199 && B && state.boat.id === B.id ? A.okRoutes() : [], t = T();
     const cmp = own.map(r => { const q = t >= r.startTime && t <= r.eta ? A.routeAt(r, t) : null; return q ? `<div><span class="dot" style="background:${A.mcol(r.model)}"></span>${modelById(r.model).name}: ${(d => `${Math.abs(d).toFixed(1)} NM ${d >= 0 ? 'ispred' : 'iza'} rute`)(RH.toGo(q.lat, q.lon) - b.dtg)}, ${distNm(b.lat, b.lon, q.lat, q.lon).toFixed(1)} NM od nje</div>` : ''; }).join('');
     const h = `<div class="rshcard"><b>${escH(nameOf(e))}</b>${B ? `<small>${escH(B.type || '')}</small>` : ''}<div>${R.snap.pre ? `Startna linija <b>${lineOf(e)}</b> · ${dist(toLine(b))} do nje${b.ais ? ' · AIS ' + (ago(b) || 'sada') : ''}` : b.st === 'Racing' ? '' : escH(b.st) + ' · '}${b.lh ? `<b>${b.lh}.</b> ukupno` : ''}${i && i.place ? ` · <b>${i.place}.</b> po IRC-u` : ''}</div>
-      <div>SOG <b>${b.sog == null ? '–' : b.sog.toFixed(1)}</b> kn · COG <b>${b.cog == null ? '–' : Math.round(b.cog)}°</b>${R.snap.pre ? '' : ` · do cilja <b>${b.dtg.toFixed(0)}</b> NM`}</div>
+      <div>SOG <b>${b.sog == null ? '–' : b.sog.toFixed(1)}</b> kn · COG <b>${b.cog == null ? '–' : Math.round(b.cog)}°</b>${R.snap.pre ? '' : ` · do cilja <b>${b.dtg.toFixed(0)}</b> NM`}</div>${R.snap.pre ? '' : `<div>Pozicija od ${hm2(R.snap.t)} ${tzName()}${live() ? ` (prije ${agoMin(R.snap.t)} min)` : ''}</div>`}
       ${p ? `<div>Vjetar po ${modelById(state.modelId).name}: ${Math.round(p.twd)}° ${p.tws.toFixed(0)} kn, TWA ${Math.round(p.twa)}°${p.pct ? ` · <b>${Math.round(p.pct)} %</b> polare` : ''}</div>` : ''}${cmp}
       <button class="btn" data-c>${isSel(e) ? 'Makni iz odabranih' : 'Odaberi brod'}</button>${B && live() && !R.snap.pre && !b.fin && !b.ret ? '<button class="btn primary" data-r>Ruta odavde</button>' : ''}</div>`;
     const sh = document.querySelector('#sheet'), o = sh && !sh.classList.contains('hidden') ? sh.getBoundingClientRect() : null, wide = innerWidth > 700;   // the card never opens under the panel
@@ -206,18 +208,18 @@ export function initRace(A) {
     if (!started() || R.snap && R.snap.pre) return preHtml();
     if (!R.snap) return `<div class="note">${R.err || 'Učitavam pozicije…'}</div>`;
     const B = [...R.snap.boats.values()], act = B.filter(b => b.lat != null || b.fin), lead = Math.min(...act.filter(b => !b.ret && b.dtg != null).map(b => b.dtg)), old = e => R.prevSnap && R.prevSnap.boats.get(e);
-    const L0 = act.filter(b => b.lh && !b.ret).sort((a, b) => a.lh - b.lh)[0], w = Math.min(R.win * H, R.snap.t - R.race.start) / H;
+    const L0 = act.filter(b => b.lh && !b.ret).sort((a, b) => a.lh - b.lh)[0], w = Math.max(0, R.snap.t - (R.prevSnap ? R.prevSnap.t : R.race.start)) / H, wt = w < 0.95 ? Math.round(w * 60) + ' min' : w.toFixed(0) + ' h';
     const adv = b => { const o = old(b.e); return o && o.dtg != null && b.dtg != null && w > 0 ? o.dtg - b.dtg : null; }, la = L0 ? adv(L0) : null;
     const I = R.irc || new Map(), irc = R.cat === 'irc', list = act.filter(b => !irc || (I.get(b.e) || {}).tcf || b.irc).sort((a, b) => a.ret - b.ret || ((irc ? (I.get(a.e) || {}).place || a.irc : a.lh) || 999) - ((irc ? (I.get(b.e) || {}).place || b.irc : b.lh) || 999));
     const best = irc && Math.min(...list.filter(b => !b.ret).map(b => (I.get(b.e) || {}).cor || Infinity));
     let top = '';
-    if (L0 && !L0.fin && L0.dtg > 0) { const left = R.race.start + RH.RECORD_H * H - R.snap.t; top = `<div class="ideal"><div><b>Vodi ${escH(nameOf(L0.e))}</b> · ${L0.dtg.toFixed(0)} NM do cilja<br><small>${left > 0 ? `Za rekord (1d 9h 15m) treba prosjek ${(L0.dtg / (left / H)).toFixed(1)} kn do ${fmtTime(R.race.start + RH.RECORD_H * H)} ${tzName()}${la != null ? `; zadnjih ${w.toFixed(0)} h ide ${(la / w).toFixed(1)} kn prema cilju` : ''}. ${(g => g ? `Duh rekorda je ${Math.abs(L0.dtg - g.dtg).toFixed(0)} NM ${g.dtg < L0.dtg ? 'ispred' : 'iza'} njega.` : '')(RC.at(recTrack(), R.snap.t))}` : 'Rekord 1d 9h 15m je prošao.'}</small></div></div>`; }
+    if (L0 && !L0.fin && L0.dtg > 0) { const left = R.race.start + RH.RECORD_H * H - R.snap.t; top = `<div class="ideal"><div><b>Vodi ${escH(nameOf(L0.e))}</b> · ${L0.dtg.toFixed(0)} NM do cilja<br><small>${left > 0 ? `Za rekord (1d 9h 15m) treba prosjek ${(L0.dtg / (left / H)).toFixed(1)} kn do ${fmtTime(R.race.start + RH.RECORD_H * H)} ${tzName()}${la != null ? `; zadnjih ${wt} ide ${(la / w).toFixed(1)} kn prema cilju` : ''}. ${(g => g ? `Duh rekorda je ${Math.abs(L0.dtg - g.dtg).toFixed(0)} NM ${g.dtg < L0.dtg ? 'ispred' : 'iza'} njega.` : '')(RC.at(recTrack(), R.snap.t))}` : 'Rekord 1d 9h 15m je prošao.'}</small></div></div>`; }
     return `${R.err ? `<div class="note warn">${R.err}</div>` : ''}${top}${catSeg()}${winSeg()}${R.snap.est ? `<div class="note">${irc ? 'Organizator još ne objavljuje poredak po IRC-u. Pojavit će se ovdje čim ga objavi.' : 'Organizator još ne objavljuje službena mjesta. Do tada je poredak po udaljenosti do cilja.'}</div>` : ''}
-      <table class="cmp"><tr><th>#</th><th style="text-align:left">Brod</th>${irc ? `<th>Korig. (procjena)</th><th>Mora stići do<br><small>${tzName()}</small></th>` : '<th>Do cilja</th><th>Zaostatak</th><th>SOG</th>'}<th>Ø ${w.toFixed(0)} h</th><th>+/−</th></tr>
+      <table class="cmp"><tr><th>#</th><th style="text-align:left">Brod</th>${irc ? `<th>Korig. (procjena)</th><th>Mora stići do<br><small>${tzName()}</small></th>` : '<th>Do cilja</th><th>Zaostatak</th><th>SOG</th>'}<th>Ø ${wt}</th><th>+/−</th></tr>
       ${list.map(b => { const a = adv(b), i = I.get(b.e) || {}; return `<tr data-e="${b.e}" class="${colOf(b.e) ? 'sel' : ''}"><td>${b.ret ? '✕' : irc ? i.place || b.irc || '–' : b.lh || '–'}</td><td style="text-align:left;white-space:normal">${dot(b.e)}${escH(nameOf(b.e))}${b.fin ? ' 🏁' : ''}${b.ret ? '<br><small>odustao</small>' : ''}</td>
         ${irc ? `<td>${i.cor && !b.ret ? dur(i.cor) : '–'}</td><td>${best < Infinity && i.tcf && !b.fin && !b.ret ? fmtTime(R.race.start + best / i.tcf) : b.fin ? 'na cilju' : '–'}</td>` : `<td>${b.dtg == null ? '–' : b.dtg.toFixed(0)}</td><td>${b.dtg == null || b.dtg === lead ? '–' : (b.dtg - lead).toFixed(1)}</td><td>${b.sog == null || b.fin ? '–' : b.sog.toFixed(1)}</td>`}
         <td>${a == null || b.fin ? '–' : (a / w).toFixed(1)}</td><td>${a == null || la == null || b === L0 || b.fin ? '–' : sgn(a - la)}</td></tr>`; }).join('')}</table>
-      <div class="note">Dodirni brod da ga odabereš; prvih ${COL.length} odabranih dobiva boju, trag i usporedbu. <b>Ø ${w.toFixed(0)} h</b> = prosječna brzina prema cilju u odabranom razdoblju, <b>+/−</b> = koliko je NM brod dobio ili izgubio prema vodećem. ${irc ? '<b>Mora stići do</b> = kad brod mora biti na cilju da pretekne sadašnjeg vodećeg po IRC-u.' : ''} Izvor: službeni tracker CYCA.</div>`;
+      <div class="note">Dodirni brod da ga odabereš; prvih ${COL.length} odabranih dobiva boju, trag i usporedbu. <b>Ø ${wt}</b> = prosječna brzina prema cilju u odabranom razdoblju, <b>+/−</b> = koliko je NM brod dobio ili izgubio prema vodećem. ${irc ? '<b>Mora stići do</b> = kad brod mora biti na cilju da pretekne sadašnjeg vodećeg po IRC-u.' : ''} Izvor: službeni tracker CYCA.</div>`;
   }
   const winSeg = () => `<div class="seg small">${[1, 3, 6, 12, 24].map(h => `<button data-win="${h}" class="${R.win === h ? 'on' : ''}">${h} h</button>`).join('')}</div>`;
 
@@ -290,7 +292,7 @@ export function initRace(A) {
     q('tr[data-e], .rchips [data-e]', x => x.onclick = () => toggle(+x.dataset.e)); q('tr[data-r]', x => x.onclick = () => { const b = R.snap && R.snap.boats.get(+x.dataset.r); if (b && b.lat != null) map.panTo([b.lat, b.lon]); });
     q('[data-ref]', x => x.onchange = () => { R.ref = x.value === 'rec' ? 'rec' : +x.value; render(); }); q('[data-from]', x => x.onchange = () => { R.from = x.value === '' ? null : +x.value; render(); }); q('[data-to]', x => x.onchange = () => { R.to = x.value === '' ? null : +x.value; render(); });
     q('[data-sim]', b => b.onclick = () => b.dataset.sim === 'stop' ? (R.simRun && (R.simRun.stop = true)) : simulate(b.dataset.sim === 'all'));
-    const s = e.querySelector('[data-t]'); if (s) { s.oninput = () => { R.t = R.race.start + s.value * 600000; e.querySelector('.rtimeTxt').textContent = timeTxt(); }; s.onchange = () => seek(R.race.start + s.value * 600000); }
+    const s = e.querySelector('[data-t]'); if (s) { s.oninput = () => { R.t = R.race.start + s.value * 600000; e.querySelector('.rtimeTxt').innerHTML = timeTxt(); }; s.onchange = () => seek(R.race.start + s.value * 600000); }
     q('[data-only]', b => b.onclick = () => setOnly(b.dataset.only === '1'));
     q('[data-add]', x => x.onchange = () => { const v = x.value; if (v === 'none') { mine(); sel().length = 0; saveSettings(); refresh(); } else if (v === 'top') { mine(); const s = sel(); s.length = 0; order().slice(0, 10).forEach((id, i) => s.push({ e: id, c: i < COL.length ? i : -1 })); saveSettings(); refresh(); } else if (v) toggle(+v); });
     q('[data-look]', b => b.onclick = async () => { R.look = !R.look; if (!R.look) R.trail.clear(); await load(); if (R.look && R.snap) showLines(true); });
@@ -298,7 +300,10 @@ export function initRace(A) {
     const lv = e.querySelector('[data-live]'); if (lv) lv.onclick = () => { stop(); seek(null); }; const pl = e.querySelector('[data-play]'); if (pl) pl.onclick = play;
     if (R.view === 'cmp') drawCharts();
   }
-  const timeTxt = () => `${fmtTime(T())} ${tzName()} · ${dur(T() - R.race.start)} od starta${R.t == null && R.race.id === 199 ? ' · uživo' : ''}${R.race.id !== 199 ? ' · vjetar na karti je današnja prognoza, ne tadašnji' : ''}`;
+  // live: when the positions are from, not what time it is now
+  const hm2 = t => fmtTime(t).split(' ').pop(), agoMin = t => Math.max(0, Math.round((now() - t) / 60000)), NEW = 12 * 60000;   // the organiser sends new ones every 10 minutes, about 2 minutes later
+  const posTxt = () => { const t = R.snap.t, m = agoMin(t); return `<b>Pozicije od ${hm2(t)} ${tzName()}</b> (prije ${m < 90 ? m + ' min' : Math.round(m / 60) + ' h'}) · ${dur(t - R.race.start)} od starta<br>${m > 25 ? 'Organizator kasni s novim pozicijama.' : m >= 12 ? 'Nove pozicije stižu svaki čas.' : `Nove oko ${hm2(t + NEW)}. Organizator ih šalje svakih 10 minuta.`}`; };
+  const timeTxt = () => live() && R.snap && R.snap.live && !R.snap.pre ? posTxt() : `${fmtTime(T())} ${tzName()} · ${dur(T() - R.race.start)} od starta${R.t == null && R.race.id === 199 ? ' · uživo' : ''}${R.race.id !== 199 ? ' · vjetar na karti je današnja prognoza, ne tadašnji' : ''}`;
   async function seek(t) { R.t = t != null && t >= end() - 600000 ? null : t; if (state.set && t != null && t >= state.set.times[0] && t <= state.set.times[state.set.times.length - 1]) A.setTime(t); await load(); }
   const stop = () => { playing = null; };
   async function play() {      // the race again, half an hour a step
@@ -314,6 +319,14 @@ export function initRace(A) {
     const m5 = Math.floor(now() / 60000) % 5 === 0;
     if (feed()) { if (m5 || now() < R.race.start + 20 * 60000) load(); } else if (m5 && open() && R.view === 'rank') render();
   }, 60000);
+  // new official positions on the screen within 20 s: asked only from the minute they are due, one small request
+  let asking = false;
+  setInterval(async () => {
+    if (document.hidden || R.race.id !== 199 || R.t != null || !started() || now() > R.race.start + 9 * 24 * H) return;
+    const x = open() && el().querySelector('.rtimeTxt'); if (x && !R.busy) x.innerHTML = timeTxt();
+    const shown = R.snap && R.snap.live && !R.snap.pre ? R.snap.t : 0, age = now() - shown; if (asking || R.busy || age < 11.5 * 60000 || age > 15 * 60000 && Math.floor(now() / 20000) % 3) return;   // the organiser is late: once a minute is enough
+    asking = true; try { const s = await RC.loadStatus(R.race, null); const a = document.activeElement, pick = a && a.tagName === 'SELECT' && open() && el().contains(a) && age < 14 * 60000; if (!pick && s.t > shown) await load(); } catch { } asking = false;
+  }, 20000);
   for (const d of [2000 - PRE, 60000]) if (RH.START + d > now()) setTimeout(() => { if (R.race.id === 199 && R.t == null) load(); }, Math.min(2 ** 31 - 1, RH.START + d - now()));
   document.addEventListener('visibilitychange', () => { if (!document.hidden && live() && feed()) load(); });
   const ov = document.querySelector('#ovFleet'); if (ov) ov.onclick = () => { settings.ovFleet = settings.ovFleet === false; saveSettings(); ov.classList.toggle('on', settings.ovFleet); draw(); };

@@ -223,7 +223,7 @@ export function initRace(A) {
     const best = k => Math.max(...st.map(x => x.p ? x.p[k] : -1));
     const c = (x, k, n = 1) => `<td class="${x.p && x.p[k] === best(k) ? 'best' : ''}">${x.p ? x.p[k].toFixed(n) : '–'}</td>`;
     const sec = S.map(x => ({ ...x, s: RC.sections(tr(x.e).filter(p => p.t <= t1), R.race, (R.irc && R.irc.get(x.e) || {}).fin) })), n = sec[0].s.length;
-    const sims = R.race.id === 199 && preSim();
+    const sims = R.race.id === 199 && t1 >= R.race.start + 3 * H && preSim();   // the stored routes have a point every 2 h and the harbour is measured differently: earlier the comparison means nothing
     const simRow = sims ? S.map(x => { const s = sims.boats[x.e], a = RC.at(tr(x.e), t1); if (!s || !a) return ''; const st_ = s.tr.map(p => ({ t: p[0] * 1000, lat: p[1], lon: p[2], dtg: RH.toGo(p[1], p[2]) })), t = RC.timeAt(st_, a.dtg), q = RC.at(st_, t1); return t == null || !q ? '' : `<tr><td>${dot(x.e)}${escH(nameOf(x.e))}</td><td>${sgn(q.dtg - a.dtg)} NM</td><td>${dur(t - a.t)} ${t >= a.t ? 'ispred' : 'iza'}</td><td>${distNm(a.lat, a.lon, q.lat, q.lon).toFixed(0)} NM</td></tr>`; }).join('') : '';
     return `<div class="row"><label>Referentni brod</label><select data-ref>${S.map(x => `${o(x.e, R.ref)}${escH(nameOf(x.e))}</option>`).join('')}${o('rec', R.ref)}Rekord 2017 (Comanche)</option></select></div>
       <h3>Razmak prema referentnom brodu</h3><div class="note">NM do cilja u istom trenutku: iznad crte = ispred, ispod = iza.</div><div class="rchart" data-chart="gap"></div>

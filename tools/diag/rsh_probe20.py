@@ -1,18 +1,16 @@
-# after the start 2026: positions, results by category, a track, and the simulation of the fleet
-import json, urllib.request, time, collections as C, concurrent.futures as cf
-UA = {'User-Agent': 'ClockTheRSH/1.0 (non-commercial)'}; B = 'https://feeds.cycaracing.com/v2/races/199/'; G = 'https://raw.githubusercontent.com/Clockwork-75/Clock-the-wind/'
-N = {b['entry']: b['name'] for b in json.load(open('../../rsh/data/fleet.json'))['boats'] if b.get('entry')}
+# how old the official positions are: the live status and the 10-minute snapshots, every 20 s; the track; names by entry
+import json, urllib.request, time, datetime as D
+UA = {'User-Agent': 'ClockTheRSH/1.0 (non-commercial)'}; B = 'https://feeds.cycaracing.com/v2/races/199/'; W = {19336: 'Loyal', 19360: 'InfoTrack', 18897: 'Palm Beach XI'}
 def get(u):
-    try: r = urllib.request.urlopen(urllib.request.Request(u, headers=UA), timeout=20); return json.loads(r.read())
-    except Exception as e: return {'PAD': repr(e)[:200]}
-with cf.ThreadPoolExecutor(6) as ex: st, irc, lh, fl, ob, ix = ex.map(get, [B + 'at/live/status', B + 'categories/1155/results/at/live', B + 'categories/1154/results/at/live', G + 'rsh-flota/fleet.json', G + 'obs-rsh/obs.json', G + 'rsh-data/models/index.json'])
-print('sada', time.strftime('%H:%M:%S', time.gmtime()), 'UTC')
-P = [e for e in st if (e.get('position') or {}).get('latitude')] if isinstance(st, list) else print(st) or []
-print('zapisa', len(st), 's pozicijom', len(P), 'raceTime', C.Counter(e.get('raceTime') for e in st).most_common(3), 'status', C.Counter(str((e.get('position') or {}).get('raceStatus')) for e in st), 'raceId', C.Counter(e.get('raceId') for e in st)); print('nema u feedu', [n for e, n in N.items() if e not in {x['raceEntryId'] for x in P}], 'nema kod nas', [e['raceEntryId'] for e in P if e['raceEntryId'] not in N])
-for e in sorted(P, key=lambda e: e['position'].get('distanceToGo') or 9e9)[:12]: p = e['position']; print('  ', N.get(e['raceEntryId'], e['raceEntryId']), p['latitude'], p['longitude'], p['speedOverGround'], p['courseOverGround'], 'DTG', p['distanceToGo'], p['raceStatus'], [(c['name'], c['catPlace']) for c in e['categories'] if c['name'] in ('Line Honours', 'IRC')])
-print('odustali/zavrsili', [(N.get(e['raceEntryId']), e['position']['raceStatus']) for e in P if e['position'].get('isRetired') or e['position'].get('isFinished')])
-if P: print('primjer', json.dumps(P[0])[:1300])
-for n, r in (('IRC 1155', irc), ('LH 1154', lh)): print(n, len(r), json.dumps(r[0])[:700] if isinstance(r, list) and r else r)
-if P: t = get(B + 'entries/%s/track/at/live' % P[0]['raceEntryId']); print('trag', len(t), json.dumps(t[-2:])[:600] if isinstance(t, list) else t)
-print('FLOTA', {k: (v if not isinstance(v, (list, dict)) else type(v).__name__ + str(len(v))) for k, v in fl.items()}, json.dumps(fl)[:500]); n = time.time()
-print('mjerenja min', round((n - ob.get('created', 0)) / 60), 'prognoza min', round((n - ix.get('created', 0) / 1000) / 60), [(m['id'], m.get('run') and time.strftime('%d. %Hh', time.gmtime(m['run'] / 1000))) for m in ix.get('models', [])])
+    try: r = urllib.request.urlopen(urllib.request.Request(B + u, headers=UA), timeout=15); return json.loads(r.read()), dict(r.headers)
+    except Exception as e: return repr(e)[:120], {}
+now = lambda: time.strftime('%H:%M:%S', time.gmtime())
+def show(j): return [(W[x['raceEntryId']], x['raceTime'][11:], x['position']['latitude'], x['position']['longitude'], x['position']['speedOverGround'], round(x['position']['distanceToGo'], 2)) for x in j if x['raceEntryId'] in W] if isinstance(j, list) else j
+for i in range(4):
+    j, h = get('at/live/status'); print(now(), 'live', show(j), {k: v for k, v in h.items() if k.lower() in ('date', 'age', 'cache-control', 'last-modified', 'expires', 'x-cache')})
+    if i < 3: time.sleep(15)
+L = D.datetime.utcnow() + D.timedelta(hours=11)
+for m in range(0, 50, 10):
+    q = L - D.timedelta(minutes=m); s = q.strftime('%Y%m%d%H') + '%02d' % (q.minute // 10 * 10); print('snimka', s, show(get('at/%s/status' % s)[0]))
+for e in W: t = get('entries/%s/track/at/live' % e)[0]; print('trag', W[e], len(t), [(p.get('raceTime') or p.get('positionTime') or p.get('time'), p['latitude'], p['longitude'], p['speedOverGround'], p['distanceToGo']) for p in t[-3:]] if isinstance(t, list) else t, sorted(t[-1]) if isinstance(t, list) and e == 19360 else '')
+for u in ('entries', '', 'categories/1154/entries'): j = get(u)[0]; print(u or 'utrka', json.dumps([x for x in j if any(n in json.dumps(x) for n in ('InfoTrack', 'Tribe', 'Palm Beach'))][:4] if isinstance(j, list) else j)[:900])

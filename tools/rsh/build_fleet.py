@@ -78,6 +78,7 @@ for n, (sail, rest) in enumerate(alloc):
     e = ENT.get(sail, [None, False]); boats.append({'entry': e[0], 'dh': e[1], 'id': 'b' + re.sub(r'\W', '', sail), 'sail': sail, 'name': name, 'owner': own_txt.strip(' /&'), 'design': design, 'line': line, 'irc': div.get(sail), 'draft': round(min(7, max(1.6, draft or 2.5)), 1), 'polar': pid, 'pk': kind,
                   'cert': f"{j['boat']['type']} · {j['name'].title()} ({j['sailnumber'].split('/')[-1]})", 'gph': round(j['rating']['gph'] / k, 1), 'loa': j['boat']['sizes']['loa']})
 from tune_100 import tune
-json.dump(tune({'race': 199, 'source': 'CYCA – start-line allocation i division list (24.12.2026); polari: ORC certifikati (jieter/orc-data)', 'boats': boats, 'polars': pol}), open(OUT, 'w'), separators=(',', ':'), ensure_ascii=False)
+from tune_krma import tune as krma
+json.dump(krma(tune({'race': 199, 'source': 'CYCA – start-line allocation i division list (24.12.2026); polari: ORC certifikati (jieter/orc-data)', 'boats': boats, 'polars': pol})), open(OUT, 'w'), separators=(',', ':'), ensure_ascii=False)
 print(len(alloc), len(boats), 'polara', len(pol), os.path.getsize(OUT) >> 10, 'kB')
 for b in boats: print(b['line'], b['sail'].ljust(9), b['name'][:28].ljust(28), b['owner'][:26].ljust(26), b['design'][:26].ljust(26), b['irc'], b['pk'], b['gph'], b['draft'], b['cert'][:44])

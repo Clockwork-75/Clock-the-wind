@@ -1862,7 +1862,7 @@ function fleetPickerHtml(part = 'all') {
       <optgroup label="Najbrži brodovi">${key.map(o).join('')}</optgroup>
       ${[1, 2, 3, 4].map(n => `<optgroup label="Startna linija ${n}">${boats.filter(x => x.line === n && !KEY_BOATS.includes(x.id)).sort((p, q) => p.name.localeCompare(q.name)).map(o).join('')}</optgroup>`).join('')}
       ${own.length ? `<optgroup label="Moji polari">${own.map(o).join('')}</optgroup>` : ''}</select></div>`;
-  const info = b.sail ? `<div class="note"><b>${b.name}</b> (${b.sail}) · ${b.type} · ${b.owner}${b.loa ? ` · ${b.loa} m` : ''} · linija ${b.line}${b.irc ? ` · IRC ${b.irc.toFixed(3)}` : ' · bez IRC-a (PHS)'}<br>Polar: ${b.pkTxt}${b.pk === 'o' ? '' : ` – ${String(b.cert).replace(/\.$/, '')}`}${b.pk === 'p' ? '. <b>Za ovaj brod nema javnog certifikata</b>: uzet je najsličniji brod, pa vrijeme do cilja uzmi kao okvirno.' : '.'}</div>` : '<div class="note">Uvezeni polar.</div>';
+  const info = b.sail ? `<div class="note"><b>${b.name}</b> (${b.sail}) · ${b.type} · ${b.owner}${b.loa ? ` · ${b.loa} m` : ''} · linija ${b.line}${b.irc ? ` · IRC ${b.irc.toFixed(3)}` : ' · bez IRC-a (PHS)'}<br>Polar: ${b.pkTxt}${b.pk === 'o' ? '' : ` – ${String(b.cert).replace(/\.$/, '')}`}${b.pk === 'p' ? '. <b>Za ovaj brod nema javnog certifikata</b>: uzet je najsličniji brod, pa vrijeme do cilja uzmi kao okvirno.' : '.'}${b.dw ? `<br>Krma usklađena s ovom utrkom: <b>${b.dw > 0 ? '+' : '−'}${Math.abs(b.dw).toLocaleString('hr')} %</b>` : ''}</div>` : '<div class="note">Uvezeni polar.</div>';
   return part === 'list' ? list : part === 'info' ? info : list + info;
 }
 // Clock the RSH, during the race: the route from where the chosen boat is now, by the official tracker (not by this device's GPS)

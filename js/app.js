@@ -1855,15 +1855,28 @@ function getWorkers() {
 }
 // boat picker: Clockwork / LeeLoo (+ imported boats), then which polar of that boat (designer VPP or ORC certificate)
 // Clock the RSH: the whole fleet in one drop-down list
-function fleetPickerHtml() {
+function fleetPickerHtml(part = 'all') {
   const b = state.boat, o = x => `<option value="${x.id}" ${x.id === b.id ? 'selected' : ''}>${x.name} · ${x.type || ''}${x.irc ? ` · IRC ${x.irc.toFixed(3)}` : ''}${x.dh ? ' · dvoje' : ''}</option>`;
   const own = boats.filter(x => !x.builtin), key = KEY_BOATS.map(id => boats.find(x => x.id === id)).filter(Boolean);
-  return `<div class="row"><select id="fleetSel" class="field" style="flex:1;max-width:100%" aria-label="Brod">
+  const list = `<div class="row"><select id="fleetSel" class="field" style="flex:1;max-width:100%" aria-label="Brod">
       <optgroup label="Najbrži brodovi">${key.map(o).join('')}</optgroup>
       ${[1, 2, 3, 4].map(n => `<optgroup label="Startna linija ${n}">${boats.filter(x => x.line === n && !KEY_BOATS.includes(x.id)).sort((p, q) => p.name.localeCompare(q.name)).map(o).join('')}</optgroup>`).join('')}
-      ${own.length ? `<optgroup label="Moji polari">${own.map(o).join('')}</optgroup>` : ''}</select></div>
-    ${b.sail ? `<div class="note"><b>${b.name}</b> (${b.sail}) · ${b.type} · ${b.owner}${b.loa ? ` · ${b.loa} m` : ''} · linija ${b.line}${b.irc ? ` · IRC ${b.irc.toFixed(3)}` : ' · bez IRC-a (PHS)'}<br>Polar: ${b.pkTxt}${b.pk === 'o' ? '' : ` – ${b.cert}`}${b.pk === 'p' ? '. <b>Za ovaj brod nema javnog certifikata</b>: uzet je najsličniji brod, pa vrijeme do cilja uzmi kao okvirno.' : '.'}</div>` : '<div class="note">Uvezeni polar.</div>'}`;
+      ${own.length ? `<optgroup label="Moji polari">${own.map(o).join('')}</optgroup>` : ''}</select></div>`;
+  const info = b.sail ? `<div class="note"><b>${b.name}</b> (${b.sail}) · ${b.type} · ${b.owner}${b.loa ? ` · ${b.loa} m` : ''} · linija ${b.line}${b.irc ? ` · IRC ${b.irc.toFixed(3)}` : ' · bez IRC-a (PHS)'}<br>Polar: ${b.pkTxt}${b.pk === 'o' ? '' : ` – ${b.cert}`}${b.pk === 'p' ? '. <b>Za ovaj brod nema javnog certifikata</b>: uzet je najsličniji brod, pa vrijeme do cilja uzmi kao okvirno.' : '.'}</div>` : '<div class="note">Uvezeni polar.</div>';
+  return part === 'list' ? list : part === 'info' ? info : list + info;
 }
+// Clock the RSH, during the race: the route from where the chosen boat is now, by the official tracker (not by this device's GPS)
+function boatNowTxt(q) {
+  const s = q.s; if (!state.boat.entry || q.t && !s) return { off: true, txt: 'ovog broda nema na trackeru' };
+  if (!s) return { txt: 'zadnja pozicija sa službenog trackera' };
+  return s.fin ? { off: true, txt: 'brod je na cilju' } : s.ret ? { off: true, txt: 'brod je odustao' } : s.lat == null ? { off: true, txt: 'tracker nema njegovu poziciju' } : { txt: `službena pozicija ${fmtTime(q.t)} · ${s.dtg == null ? '' : s.dtg.toFixed(0) + ' NM do cilja'}` };
+}
+function boatNowRefresh() {      // a new position arrived: only the text changes, nothing you are typing
+  const el = $('#tab-routing'); if (!RSH || !raceUi || !el) return; const b = el.querySelector('#btnBoat'), q = raceUi.boatNow(state.boat); if (!q.on || boatRouting) return;
+  if (!b) { if (el.classList.contains('on') && el.innerHTML) renderRoutingTab(); return; }
+  const x = boatNowTxt(q); b.disabled = !state.set || !!x.off; b.querySelector('small').textContent = x.txt;
+}
+let boatRouting = false;
 function boatPickerHtml() {
   if (RSH) return fleetPickerHtml();
   const b = state.boat, g = boatGroup(b);
@@ -1887,18 +1900,24 @@ function bindBoatPicker(el, rerender) {
 function renderRoutingTab() {
   const el = $('#tab-routing'); const s = state.set;
   const start = raceStart();
-  const routable = s ? s.models.filter(id => s.fields[id].validUntil > start && s.fields[id].times[0] <= start) : [];
-  if (!state.routeModels) state.routeModels = routable.filter(id => !isClockW(id));   // ClockW: only when you tick it
+  const covers = t => s ? s.models.filter(id => s.fields[id].validUntil > t && s.fields[id].times[0] <= t) : [];
+  const bn = RSH && raceUi ? raceUi.boatNow(state.boat) : null, onRace = !!(bn && bn.on), bt = onRace ? boatNowTxt(bn) : null, nowOk = onRace ? covers(Date.now()) : [];
+  const routable = covers(start), usable = onRace ? s ? s.models.filter(id => routable.includes(id) || nowOk.includes(id)) : [] : routable;
+  if (!state.routeModels) state.routeModels = usable.filter(id => !isClockW(id));   // ClockW: only when you tick it
   const stale = Object.values(state.routes).some(r => r.stale);
   const autoNext = gps.routable() ? gpsNextIdx(gps.best) : null;
   const liveNext = autoNext || state.liveNext || 0;   // 0 → 'automatski'
   const nRun = state.routeModels.filter(x => routable.includes(x)).length;
   const here = GPS_UI && course.marks.length >= 2;
   el.innerHTML = `
-    ${here ? `<h3>Izračunaj rutu</h3>
+    ${onRace ? `<h3>Ruta broda u utrci</h3>
+    ${fleetPickerHtml('list')}
+    <button id="btnBoat" class="btn primary block" ${s && !bt.off && !boatRouting ? '' : 'disabled'}>⛵ Ruta od broda, sada<small>${bt.txt}</small></button>
+    <div id="runStatus"></div>` : ''}
+    ${here ? `<h3>${onRace ? 'Ostale rute' : 'Izračunaj rutu'}</h3>
     <div class="routepick">
       <button id="btnRunTop" class="btn primary" ${s ? '' : 'disabled'}>▶ Od starta<small>${fmtTime(start)} · ${nRun} ${nRun === 1 ? 'model' : 'modela'}</small></button>
-      <button id="btnGps" class="btn primary" ${s && !gpsRouting ? '' : 'disabled'}>📍 Odavde, sada<small>moja pozicija → cilj</small></button>
+      <button id="btnGps" class="btn primary" ${s && !gpsRouting ? '' : 'disabled'}>📍 Odavde, sada<small>${RSH ? 'GPS mog uređaja' : 'moja pozicija'} → cilj</small></button>
     </div>
     ${course.marks.length > 2 ? `<div class="row"><label>Sljedeća oznaka (za „odavde“)</label><select id="nextMark"><option value="">automatski</option>${course.marks.slice(1).map((m, i) => `<option value="${i + 1}" ${i + 1 === liveNext ? 'selected' : ''}>${escH(m.name)}</option>`).join('')}</select></div>` : ''}
     <div class="row"><label>Vjetar sada s instrumenata <small>(neobavezno – za ◉ najbližu stvarnosti)</small></label><span class="rw"><input type="number" id="rwDir" inputmode="numeric" min="0" max="360" placeholder="smjer °"><input type="number" id="rwSpd" inputmode="decimal" min="0" max="80" step="0.1" placeholder="kn"></span></div>
@@ -1909,7 +1928,7 @@ function renderRoutingTab() {
     ${realityChecks().length ? '<button id="btnClearReal" class="btn block danger">🗑 Obriši provjere ove regate</button>' : ''}` : ''}
     ${RSH ? '' : '<button id="goPre" class="btn block">Savjeti prije starta (bez rute) ›</button>'}
     <h3>Brod</h3>
-    ${boatPickerHtml()}
+    ${onRace ? fleetPickerHtml('info') : boatPickerHtml()}
     <div class="row"><label>Učinkovitost (% polara)</label><input type="number" id="eff" min="60" max="110" value="${settings.efficiency}"></div>
     <div class="row"><label>Gaz broda (m)</label><input type="number" id="draft" step="0.1" value="${settings.draft}"></div>
     <div class="row"><label>Sigurnosna rezerva dubine (m)</label><input type="number" id="dmargin" step="0.1" value="${settings.depthMargin}"></div>
@@ -1919,8 +1938,8 @@ function renderRoutingTab() {
     <div class="row"><label>Start</label><b>${fmtTime(start)}</b><button class="mini" id="chgStart">promijeni</button></div>
     ${stale ? '<div class="note warn">Staza, start ili brod su promijenjeni nakon zadnjeg izračuna – ponovi routing.</div>' : ''}
     <h3>Modeli za routing</h3>
-    ${s ? s.models.map(id => { const m = modelById(id), f = s.fields[id], ok = routable.includes(id); return `<label class="check"><input type="checkbox" value="${id}" ${ok && state.routeModels.includes(id) ? 'checked' : ''} ${ok ? '' : 'disabled'}>
-      <div><div class="t"><span class="dot" style="background:${mcol(m.id)}"></span>${m.name}${f.run ? ` <small style="color:var(--muted)">run ${fmtRun(f.run.runInit)}</small>` : ''}</div><div class="d">${ok ? 'pokriva start, vrijedi do ' + fmtTime(f.validUntil) : 'ne pokriva vrijeme starta – preuzmi prognozu za ovaj start'}</div></div></label>`; }).join('') : '<div class="note warn">Prvo preuzmi prognozu (kartica Prognoza).</div>'}
+    ${s ? s.models.map(id => { const m = modelById(id), f = s.fields[id], ok = usable.includes(id); return `<label class="check"><input type="checkbox" value="${id}" ${ok && state.routeModels.includes(id) ? 'checked' : ''} ${ok ? '' : 'disabled'}>
+      <div><div class="t"><span class="dot" style="background:${mcol(m.id)}"></span>${m.name}${f.run ? ` <small style="color:var(--muted)">run ${fmtRun(f.run.runInit)}</small>` : ''}</div><div class="d">${ok ? (routable.includes(id) ? 'pokriva start' : 'pokriva sada (za rutu od broda)') + ', vrijedi do ' + fmtTime(f.validUntil) : 'ne pokriva vrijeme starta – preuzmi prognozu za ovaj start'}</div></div></label>`; }).join('') : '<div class="note warn">Prvo preuzmi prognozu (kartica Prognoza).</div>'}
     <h3>Opcije</h3>
     <div class="row"><label>Penal za okret kroz vjetar (s)</label><input type="number" id="tackP" value="${settings.tackPenaltySec}"></div>
     <div class="row"><label>Penal za kroz-krmu (s)</label><input type="number" id="gybeP" value="${settings.gybePenaltySec}"></div>
@@ -1929,7 +1948,7 @@ function renderRoutingTab() {
     <div class="row"><label>Gubitak brzine u valovima</label><input type="checkbox" id="wavP" ${settings.wavePenalty ? 'checked' : ''}></div>
     <button id="btnRun" class="btn primary block" ${s ? '' : 'disabled'}>Izračunaj rute od starta (${nRun} modela)</button>
     ${state.planRoutes ? '<button id="btnPlanBack" class="btn block">↩ Vrati rute izračunate od starta</button>' : ''}
-    <div id="runStatus"></div>
+    ${onRace ? '' : '<div id="runStatus"></div>'}
     ${Object.keys(state.routes).length ? '<button id="btnClearRoutes" class="btn block danger">🗑 Obriši rute (zauvijek)</button>' : ''}
     <p class="note">Ruta izbjegava kopno, otoke i plićine (${RSH ? 'batimetrija Geoscience Australia 250 m' : 'EMODnet batimetrija ~135 m'}). Uvijek provjeri hridi, zabranjene zone i upute za jedrenje na službenoj karti.</p>`;
   const num = (id, key, after) => el.querySelector(id).onchange = e => { settings[key] = +e.target.value; saveSettings(); after && after(); };
@@ -1944,6 +1963,10 @@ function renderRoutingTab() {
   if (!RSH) el.querySelector('#goPre').onclick = () => openSheet('prestart');
   el.querySelector('#btnRun').onclick = () => runRouting(state.routeModels.filter(x => routable.includes(x)));
   const rt = el.querySelector('#btnRunTop'); if (rt) rt.onclick = () => runRouting(state.routeModels.filter(x => routable.includes(x)));
+  const bb = el.querySelector('#btnBoat'); if (bb) bb.onclick = async () => {
+    const ids = state.routeModels.filter(x => nowOk.includes(x)); if (!ids.length) return toast(nowOk.length ? 'Odaberi barem jedan model (niže u ovoj kartici)' : 'Prognoza ne pokriva sadašnje vrijeme – preuzmi novu', 4000);
+    boatRouting = true; bb.disabled = true; try { await raceUi.routeNow(state.boat, ids); } catch (e) { noteErr(e); toast('Ruta nije izračunata: ' + e.message, 5000); } finally { boatRouting = false; boatNowRefresh(); }
+  };
   const cr1 = el.querySelector('#btnClearRoutes'); if (cr1) armDelete(cr1, 'Rute su obrisane (staza je ostala)', async () => { await clearRoutes(); renderRoutingTab(); });
   const nm = el.querySelector('#nextMark'); if (nm) nm.onchange = e => { state.liveNext = +e.target.value || 0; e.target.classList.remove('ask'); };
   const bg = el.querySelector('#btnGps'); if (bg) bg.onclick = () => routeFromGps(nm && +nm.value ? +nm.value : null);
@@ -1983,6 +2006,7 @@ async function runRouting(ids, override = {}) {
   const st = $('#runStatus');
   st.innerHTML = ids.map(id => `<div class="note"><span class="dot" style="background:${mcol(id)}"></span>${modelById(id).name}: <span id="rs-${id.replace(/[^\w-]/g, '_')}">čeka…</span><div class="progress"><div id="rp-${id.replace(/[^\w-]/g, '_')}"></div></div></div>`).join('');
   const key = id => id.replace(/[^\w-]/g, '_');
+  if (RSH) st.scrollIntoView({ block: 'nearest' });
   const ws = getWorkers();
   const opts = { efficiency: settings.efficiency / 100, tackPenaltySec: settings.tackPenaltySec, gybePenaltySec: settings.gybePenaltySec, dtMin: settings.dtMin, useCurrents: settings.useCurrents, wavePenalty: settings.wavePenalty, sails: sailSetOf(state.boat) || false, ...(RSH ? longOpts(state.boat) : {}) };
   // a live route (from the GPS position) replaces what is on the map: the routes from the start are kept aside once
@@ -3407,7 +3431,7 @@ addEventListener('online', netStatus); addEventListener('offline', netStatus); n
   await kv.del('routes:saved').catch(() => {});
   if (RSH) try {
     const { initRace } = await import('./racetab.js');
-    raceUi = initRace({ L, map, state, settings, kv, saveSettings, toast, fmtTime, tzName, fmtDur, modelById, mcol, escH, getWorkers, selectBoat, runRouting, setTime, okRoutes, routeAt, boats: () => boats,
+    raceUi = initRace({ L, map, state, settings, kv, saveSettings, toast, fmtTime, tzName, fmtDur, modelById, mcol, escH, getWorkers, selectBoat, runRouting, setTime, okRoutes, routeAt, boats: () => boats, onBoats: boatNowRefresh,
       routeOpts: b => ({ efficiency: settings.efficiency / 100, tackPenaltySec: settings.tackPenaltySec, gybePenaltySec: settings.gybePenaltySec, useCurrents: settings.useCurrents, wavePenalty: settings.wavePenalty, ...longOpts(b) }) });
     window.ctw.race = raceUi; const fr = $('#fabRace'); if (fr) fr.onclick = () => openSheet('race');
     const { initAcc } = await import('./acctab.js');

@@ -72,6 +72,7 @@ export function initRace(A) {
         if (q && q.size) { R.snap = { t: now(), pre: true, live: true, boats: q }; R.err = ''; R.busy = false; draw(); if (open()) render(); return; }
       }
       if (![...s.boats.values()].some(b => b.lat != null)) { R.err = a == null ? 'Organizator trenutačno ne objavljuje pozicije.' : 'Za taj trenutak nema pozicija.'; if (a != null || !R.snap) R.snap = s; } else R.snap = s;   // just after the start the last positions before it stay until the first official ones
+      if (a == null && R.race.id === 199 && [...s.boats.values()].some(b => b.lat != null)) { R.now = s; if (A.onBoats) A.onBoats(); }
       R.prevSnap = p; if (irc) R.irc = new Map(irc.map(x => [x.e, x]));
       for (const x of [...(irc || []), ...(lh || [])]) if (x.name) R.names.set(x.e, x.name); if (lh) R.namesOf = R.race.id;
       if (!sel().length && !(settings.cmpMine || {})[R.race.id]) { [...s.boats.values()].filter(b => b.lh).sort((x, y) => x.lh - y.lh).slice(0, 4).forEach((b, i) => sel().push({ e: b.e, c: i })); saveSettings(); }
@@ -123,10 +124,17 @@ export function initRace(A) {
     const pop = L.popup({ className: 'rshpop', offset: [0, -4], autoPanPaddingTopLeft: [12, wide ? 70 : 125], autoPanPaddingBottomRight: o ? wide ? [innerWidth - o.left + 12, 90] : [12, innerHeight - o.top + 10] : [wide ? 90 : 12, 100] }).setLatLng([b.lat, b.lon]).setContent(h).openOn(map), n = pop.getElement();
     n.querySelector('[data-c]').onclick = () => { map.closePopup(pop); toggle(e); }; const r = n.querySelector('[data-r]'); if (r) r.onclick = () => { map.closePopup(pop); routeFrom(e); };
   }
-  function routeFrom(e) {
-    const b = R.snap.boats.get(e), B = fleet().get(e), t = Math.max(R.snap.t, now() - 20 * 60000), ids = state.set ? state.set.models.filter(id => { const f = state.set.fields[id]; return f && f.times[0] <= t && f.validUntil > t; }) : [];
+  // the boat chosen in Routing, as the official tracker sees it now (also while the race is being replayed in this tab)
+  const boatNow = b => ({ on: now() >= RH.START && now() < RH.START + 9 * 24 * H, t: R.now ? R.now.t : null, s: R.now && b && b.entry && R.now.boats.get(b.entry) || null });
+  async function routeNow(b, ids) {
+    try { const s = await RC.loadStatus(RC.RACES[199], null); if ([...s.boats.values()].some(x => x.lat != null)) R.now = s; } catch (x) { if (!R.now) return toast('Tracker trenutačno nije dostupan – pokušaj ponovno za minutu', 4000); toast('Tracker ne odgovara – računam od zadnje poznate pozicije', 4000); }
+    const s = boatNow(b).s; if (!s || s.lat == null) return toast('Tracker nema poziciju ovog broda', 4000); if (s.fin || s.ret) return toast(s.fin ? 'Brod je već na cilju' : 'Brod je odustao', 4000);
+    return routeFrom(b.entry, R.now, ids);
+  }
+  function routeFrom(e, snap = R.snap, only = null) {
+    const b = snap.boats.get(e), B = fleet().get(e), late = now() - snap.t > 45 * 60000, t = late ? snap.t : Math.max(snap.t, now() - 20 * 60000), ids = state.set ? state.set.models.filter(id => { const f = state.set.fields[id]; return f && (!only || only.includes(id)) && f.times[0] <= t && f.validUntil > t; }) : [];
     if (!ids.length) return toast('Prognoza ne pokriva sadašnje vrijeme – preuzmi novu', 4000);
-    A.selectBoat(B.id); A.runRouting(ids, { marks: [{ name: B.name, lat: b.lat, lon: b.lon }, ...RH.marksAhead(b.lat, b.lon)], startTime: Math.floor(t / 60000) * 60000, from: 1 });
+    if (state.boat.id !== B.id) A.selectBoat(B.id); return A.runRouting(ids, { marks: [{ name: B.name, lat: b.lat, lon: b.lon }, ...RH.marksAhead(b.lat, b.lon)], startTime: Math.floor(t / 60000) * 60000, from: 1 });
   }
 
   // ---------- our prediction: every boat routed with one model ----------
@@ -310,5 +318,5 @@ export function initRace(A) {
   document.addEventListener('visibilitychange', () => { if (!document.hidden && live() && feed()) load(); });
   const ov = document.querySelector('#ovFleet'); if (ov) ov.onclick = () => { settings.ovFleet = settings.ovFleet === false; saveSettings(); ov.classList.toggle('on', settings.ovFleet); draw(); };
   (async () => { R.sims = await kv.get('rsh:sims').catch(() => null) || null; load(); loadSims(); setInterval(() => { if (!document.hidden) loadSims(); }, 15 * 60000); })();
-  return { render: () => { render(); }, draw, load, R, seek, simulate, card };
+  return { render: () => { render(); }, draw, load, R, seek, simulate, card, boatNow, routeNow };
 }

@@ -28,7 +28,7 @@ if (!isMainThread) {
     const w = new Worker(new URL(import.meta.url), { workerData: dir }), next = () => { if (k >= list.length || Date.now() > end) { w.terminate(); return res(); } w.postMessage(list[k++]); };
     w.on('error', rej); w.on('message', m => { const M = models[m.mid], b = F.boats[m.i]; if (m.err) { M.bad++; if (M.bad < 3) console.log(m.mid, b.name, m.err); } else M.boats[b.entry || b.id] = { eta: m.eta, up: m.up, max: m.max, tr: m.tr }; next(); }); next();
   })));
-  for (const m of mids) { const n = Object.keys(models[m].boats).length; if (n + models[m].bad < jobs.length) delete models[m]; else console.log(m, n, 'brodova, bez rute', models[m].bad, '· prvi', new Date(Math.min(...Object.values(models[m].boats).map(b => b.eta))).toISOString().slice(5, 16)); }
+  for (const m of mids) { const n = Object.keys(models[m].boats).length; if (!n || n + models[m].bad < jobs.length) { console.log(m, n, 'ruta – model se izostavlja (prognoza ne seže do cilja ili nije stigao na red)'); delete models[m]; } else console.log(m, n, 'brodova, bez rute', models[m].bad, '· prvi', new Date(Math.min(...Object.values(models[m].boats).map(b => b.eta))).toISOString().slice(5, 16)); }
   if (!Object.values(models).some(m => Object.keys(m.boats).length)) { console.error('Nijedan model'); process.exit(1); }
   const o = { made: Date.now(), t0, pre: !pos, models }; o.start = pos ? old && (old.start || old.pre && old.models) || null : null;   // what we expected before the start stays for comparison
   if (o.start === null) delete o.start; writeFileSync(out, JSON.stringify(o)); console.log('gotovo', Math.round((Date.now() - T0) / 1000), 's,', (JSON.stringify(o).length / 1e6).toFixed(2), 'MB');

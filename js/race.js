@@ -22,7 +22,9 @@ export function parseStatus(j, race) {
     if (race && e.raceId && e.raceId !== race.id) continue;   // the ghost of the 2017 record sails along in the feed: we draw it ourselves
     boats.set(b.e, b);
   }
-  return { t: Math.max(t, race ? race.start : 0), boats };
+  // in the first hours the organiser sends no places yet: until then by the distance to go
+  const B = [...boats.values()], est = B.some(b => b.st === 'Racing') && !B.some(b => b.lh); if (est) B.filter(b => b.dtg != null && !b.ret).sort((a, b) => a.dtg - b.dtg).forEach((b, i) => { b.lh = i + 1; });
+  return { t: Math.max(t, race ? race.start : 0), boats, est };
 }
 export async function loadStatus(race, t) { const live = t == null, s = parseStatus(await get(`${race.id}/at/${live ? 'live' : snapOf(t)}/status`), race); if (!live) s.t = Math.floor(t / M10) * M10; s.live = live; return s; }
 // a boat's whole track: a position every 10 minutes from the start
@@ -41,14 +43,16 @@ export function parseResults(j, race) {
 export const loadResults = async (race, cat, t) => parseResults(await get(`${race.id}/categories/${cat}/results/at/${t == null ? 'live' : snapOf(t)}`), race);
 
 // ---------- comparing ----------
+// (the official positions come every 10 minutes and 10–15 minutes late: up to half an hour the last one holds)
 export function at(tr, t) {      // position and distance to go at any moment (linear between two fixes)
-  if (!tr || !tr.length || t < tr[0].t) return null; const z = tr[tr.length - 1]; if (t > z.t + M10) return z.dtg < 0.5 ? { ...z, t, sog: 0 } : null;
+  if (!tr || !tr.length || t < tr[0].t) return null; const z = tr[tr.length - 1]; if (t > z.t + 3 * M10) return z.dtg < 0.5 ? { ...z, t, sog: 0 } : null;
   let i = 1; while (i < tr.length && tr[i].t < t) i++;
   const a = tr[i - 1], b = tr[Math.min(i, tr.length - 1)], f = b.t > a.t ? Math.max(0, Math.min(1, (t - a.t) / (b.t - a.t))) : 0, l = k => a[k] == null || b[k] == null ? a[k] : a[k] + (b[k] - a[k]) * f;
   return { t, lat: l('lat'), lon: l('lon'), dtg: l('dtg'), sog: l('sog'), cog: (f < .5 ? a : b).cog };
 }
 // what a boat did between two moments: miles made good towards the finish, miles sailed, average speeds
 export function between(tr, t0, t1) {
+  const z = tr && tr.length ? tr[tr.length - 1].t : t1; if (t1 > z && t1 <= z + 3 * M10) t1 = z;   // the average only to the last position, not to this minute
   const a = at(tr, t0), b = at(tr, t1); if (!a || !b || t1 <= t0) return null;
   let d = 0, p = a, max = 0; for (const q of tr) if (q.t > t0 && q.t < t1) { d += nm(p.lat, p.lon, q.lat, q.lon); p = q; if (q.sog > max) max = q.sog; }
   d += nm(p.lat, p.lon, b.lat, b.lon); const h = (t1 - t0) / H;

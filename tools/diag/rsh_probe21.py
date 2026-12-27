@@ -1,4 +1,4 @@
-# today's race for the study of the polars: every official position since the start, and the wind of four models and the current
+# the race of 2026 for the study of the polars (collected daily, 27 Dec morning): every official position since the start, and the wind of three models and the current
 # at the places and hours where the boats were. Printed packed into the log (P1 …), nothing else is kept.
 import json, urllib.request, time, base64, zlib, concurrent.futures as cf, datetime as D
 UA = {'User-Agent': 'ClockTheRSH/1.0 (non-commercial)'}; B = 'https://feeds.cycaracing.com/v2/races/199/'; T0 = 1798250400

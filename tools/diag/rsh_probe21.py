@@ -1,4 +1,4 @@
-# the race of 2026 for the study of the polars (collected daily, 27 Dec evening): every official position since the start, and the wind of three models and the current
+# the race of 2026 for the study of the polars (collected daily, 28 Dec evening): every official position since the start, and the wind of three models and the current
 # at the places and hours where the boats were. Printed packed into the log (P1 …), nothing else is kept.
 import json, urllib.request, time, base64, zlib, concurrent.futures as cf, datetime as D
 UA = {'User-Agent': 'ClockTheRSH/1.0 (non-commercial)'}; B = 'https://feeds.cycaracing.com/v2/races/199/'; T0 = 1798250400; ST = .25; N = [0, time.time()]
@@ -19,6 +19,10 @@ for k, j in enumerate(R):
         rows.append([k, e['raceEntryId'], round(p['latitude'], 5), round(p['longitude'], 5), p.get('speedOverGround'), p.get('courseOverGround'), p.get('distanceToGo')])
         for a in (0, 1):
             for b in (0, 1): cells.add((int(p['latitude'] // ST + a), int(p['longitude'] // ST + b)))
+L = [j for j in R if isinstance(j, list)][-1]   # who has finished, who has retired, how far the others are
+def st(e): p = e.get('position') or {}; return e.get('raceStatus') or p.get('raceStatus') or '-'
+import collections; print('STANJE', collections.Counter(st(e) for e in L)); print('STANJE prvi', json.dumps(min(L, key=lambda e: float((e.get('position') or {}).get('distanceToGo') or 999)))[-900:])
+print('STANJE do cilja', sorted(round(float((e.get('position') or {}).get('distanceToGo') or 0)) for e in L))
 C = sorted(cells); print('snimki', len(T), 'redova', len(rows), 'točaka', len(C)); W = {}
 def ask(m):
     out = []

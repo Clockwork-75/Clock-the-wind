@@ -5,7 +5,7 @@ The API allows 10 million data points per request: one request per parameter (u,
 STRIDE 1 = the full 1 km grid (7.4.2); 2 = every 2nd point (~2 km, 7.4–7.4.1).
 Usage: claef.py S N W E STRIDE OUT
 """
-import sys, json, struct, time, urllib.request, urllib.parse, datetime as dt
+import sys, json, struct, time, urllib.request, urllib.error, urllib.parse, concurrent.futures as cf, datetime as dt
 import numpy as np
 import netCDF4
 
@@ -24,12 +24,18 @@ PARAMS = [('10u', 'U'), ('10v', 'V'), ('10fg', 'gust')]
 def log(*a): print(time.strftime('%H:%M:%S'), 'C-LAEF', *a, file=sys.stderr, flush=True)
 
 
+# GeoSphere's server sometimes takes a request and never answers, while the same request a moment later is ready in ~10 s (28 Dec:
+# one parameter took 14 minutes, the package went out without C-LAEF). So: no long waits, many tries, the three parameters at once.
+END = time.time() + 9 * 60
+
+
 def fetch(param):
     q = urllib.parse.urlencode({'parameters': param, 'bbox': f'{S},{W},{N},{E}', 'output_format': 'netcdf'})
-    last = None
-    for k in range(4):
+    last, k = None, 0
+    while time.time() < END:
+        k += 1
         try:
-            with urllib.request.urlopen(urllib.request.Request(f'{API}?{q}', headers=UA), timeout=600) as r:
+            with urllib.request.urlopen(urllib.request.Request(f'{API}?{q}', headers=UA), timeout=75) as r:
                 b = r.read()
             if b[:4] == b'\x89HDF': return b
             last = b[:200]
@@ -38,16 +44,30 @@ def fetch(param):
             if e.code in (400, 404): break
         except Exception as e:
             last = repr(e)[:200]
-        time.sleep(5 * (k + 1))
-    sys.exit(f'C-LAEF {param}: {last}')
+        log(f'{param}: {k}. pokušaj nije uspio ({last})')
+        time.sleep(min(30, 5 * k))
+    raise RuntimeError(f'C-LAEF {param}: {last}')
 
 
+def run_of(raw):
+    d = netCDF4.Dataset('mem', memory=raw); t = str(d.variables['time'].units) + str(d.variables['time'][0]); d.close(); return t
+
+
+def fetch_all():   # all three from the same run: a new one may appear between two requests
+    for _ in range(3):
+        with cf.ThreadPoolExecutor(3) as ex: R = list(ex.map(fetch, [p for p, _ in PARAMS]))
+        if len({run_of(x) for x in R}) == 1: return R
+        log('parametri iz različitih runova – ponovno')
+    return R
+
+
+try: RAW = fetch_all()
+except RuntimeError as e: sys.exit(str(e))
 ref = None
 grid = None
 times = None
 msgs, arrays = [], []
-for p, name in PARAMS:
-    raw = fetch(p)
+for (p, name), raw in zip(PARAMS, RAW):
     d = netCDF4.Dataset('mem', memory=raw)
     lat, lon = np.asarray(d.variables['lat'][:], float), np.asarray(d.variables['lon'][:], float)
     tv = d.variables['time']
@@ -69,7 +89,6 @@ for p, name in PARAMS:
         msgs.append({'name': name, 'valid': t}); arrays.append(np.ascontiguousarray(v[k], dtype='<f4'))
     log(f'{p}: {len(raw) / 1048576:.1f} MB, {len(valid)} h, mreža {g["ni"]}×{g["nj"]}, NaN {float(np.isnan(v).mean()) * 100:.1f} %')
     d.close()
-    time.sleep(1)
 
 log(f'run {dt.datetime.fromtimestamp(ref / 1000, dt.timezone.utc):%Y%m%d %H}z: {len(msgs)} polja, od {dt.datetime.fromtimestamp(times[0] / 1000, dt.timezone.utc):%d.%m. %H}z do {dt.datetime.fromtimestamp(times[-1] / 1000, dt.timezone.utc):%d.%m. %H}z')
 hb = json.dumps({'run': ref, 'grid': grid, 'msgs': msgs}).encode()

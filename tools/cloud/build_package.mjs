@@ -71,9 +71,9 @@ async function dwd(kind) {
 const CLAEF_BOX = { s: 43.0, n: BBOX.n, w: BBOX.w, e: 17.8 };   // east of 17.8° E there is no sea north of 43° N
 async function claef() {
   const tmp = '/tmp/claef.bin';
-  const r = spawnSync('python3', [join(dirname(new URL(import.meta.url).pathname), 'claef.py'), String(CLAEF_BOX.s), String(CLAEF_BOX.n), String(CLAEF_BOX.w), String(CLAEF_BOX.e), '1', tmp], { encoding: 'utf8', maxBuffer: 1 << 26, timeout: 25 * 60000 });
+  const r = spawnSync('python3', [join(dirname(new URL(import.meta.url).pathname), 'claef.py'), String(CLAEF_BOX.s), String(CLAEF_BOX.n), String(CLAEF_BOX.w), String(CLAEF_BOX.e), '1', tmp], { encoding: 'utf8', maxBuffer: 1 << 26, timeout: 11 * 60000 });
   if (r.stderr) log(r.stderr.trim());
-  if (r.status !== 0) throw new Error((r.stderr || r.error && r.error.message || 'claef.py').trim().split('\n').pop());
+  if (r.status !== 0) throw new Error((r.error && r.error.message || r.stderr || 'claef.py').trim().split('\n').pop());
   const { hdr, msgs } = readCTWN(tmp);
   const f = gribToField(msgs.filter(m => m.valid >= t0 - H), null, 'dir_claef'); f.run = { runInit: hdr.run };
   f.meta = CLAEF_META;
@@ -197,15 +197,16 @@ async function aladin() {
   return f;
 }
 const ALADIN_META = { id: 'dir_aladin', name: 'ALADIN-HR', res: '2 km · DHMZ', color: '#ff1744', note: 'DHMZ ALADIN-HR20 – 2 km, optimiziran za vjetar, cijeli Jadran, 72 h, svaki sat' };
-// DHMZ server unreachable: the last ALADIN-HR from the published package stays in (ALADIN must always be there)
-async function aladinPrevious() {
-  const buf = await get('https://clockwork-75.github.io/Clock-the-wind/data/models/dir_aladin.ctw?t=' + Date.now());
-  if (!buf) throw new Error('ALADIN-HR: nema ni prethodnog');
+// server unreachable or stuck: the last forecast of that model from the published package stays in until it runs out
+// (ALADIN-HR and C-LAEF, the two models of the Adriatic, must always be there; the app shows which run it is)
+async function previous(id, name, meta) {
+  const buf = await get(`https://clockwork-75.github.io/Clock-the-wind/data/models/${id}.ctw?t=` + Date.now());
+  if (!buf) throw new Error(`${name}: nema ni prethodnog`);
   const b = buf[0] === 0x1f && buf[1] === 0x8b ? gunzipSync(buf) : buf;
-  const prev = importPackage(toAB(b)).fields.dir_aladin;
-  if (!prev || (prev.validUntil || prev.times[prev.times.length - 1]) < Date.now()) throw new Error('ALADIN-HR: prethodni je istekao');
-  log(`ALADIN-HR: zadržan prethodni run ${new Date(prev.run.runInit).toISOString().slice(0, 13)}z`);
-  prev.meta = ALADIN_META; return prev;
+  const prev = importPackage(toAB(b)).fields[id];
+  if (!prev || (prev.validUntil || prev.times[prev.times.length - 1]) < Date.now()) throw new Error(`${name}: prethodni je istekao`);
+  log(`${name}: zadržan prethodni run ${new Date(prev.run.runInit).toISOString().slice(0, 13)}z`);
+  prev.meta = meta; return prev;
 }
 
 // ---------------- build ----------------
@@ -215,7 +216,8 @@ for (const [name, job] of [['ICON-EU', () => dwd('eu')], ['ALADIN', aladin], ['C
   try { const f = await job(); fields[f.model] = f; }
   catch (e) {
     errors.push(`${name}: ${e.message}`); log('!!', name, e.message);
-    if (name === 'ALADIN') try { fields.dir_aladin = await aladinPrevious(); } catch (e2) { log('!!', e2.message); }
+    const keep = { ALADIN: ['dir_aladin', 'ALADIN-HR', ALADIN_META], 'C-LAEF': ['dir_claef', 'C-LAEF', CLAEF_META] }[name];
+    if (keep) try { fields[keep[0]] = await previous(...keep); } catch (e2) { log('!!', e2.message); }
   }
 }
 // waves/currents via Open-Meteo; ICON-2I too when MeteoHub did not give it (coarser: ~30 km)

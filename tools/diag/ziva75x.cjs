@@ -4,4 +4,3 @@ const pw = require('playwright'); setTimeout(() => { console.log('STR VRIJEME IS
   await g.goto('https://clockwork-75.github.io/Clock-the-wind/', { waitUntil: 'commit' }); for (let i = 0; i < 80 && !await g.evaluate(() => !!(window.ctw && ctw.state.set && ctw.state.set.fields.dir_claef)).catch(() => false); i++) await g.waitForTimeout(500);
   console.log('STR', br, await g.evaluate(() => { const s = ctw.state.set, f = s.fields.dir_claef; return JSON.stringify({ paket: new Date(s.created).toISOString().slice(5, 16), modeli: s.models, claef: f && [new Date(f.run.runInit).toISOString().slice(5, 13), f.times.length, f.nx + '×' + f.ny], traka: [...document.querySelectorAll('#modelBar button, .modelbar button, .mchip')].map(x => x.innerText.replace(/\s+/g, ' ')).slice(0, 9) }); }), 'greške', JSON.stringify(e)); await b.close(); }
   await new Promise(r => setTimeout(r, 1000)); process.exit(0); })();
-// proba rezerve za C-LAEF

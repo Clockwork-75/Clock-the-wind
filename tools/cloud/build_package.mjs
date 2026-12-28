@@ -71,7 +71,7 @@ async function dwd(kind) {
 const CLAEF_BOX = { s: 43.0, n: BBOX.n, w: BBOX.w, e: 17.8 };   // east of 17.8° E there is no sea north of 43° N
 async function claef() {
   const tmp = '/tmp/claef.bin';
-  const r = spawnSync('python3', [join(dirname(new URL(import.meta.url).pathname), 'claef.py'), String(CLAEF_BOX.s), String(CLAEF_BOX.n), String(CLAEF_BOX.w), String(CLAEF_BOX.e), '1', tmp], { encoding: 'utf8', maxBuffer: 1 << 26, timeout: 11 * 60000 });
+  const r = spawnSync('python3', [join(dirname(new URL(import.meta.url).pathname), 'claef.py'), String(CLAEF_BOX.s), String(CLAEF_BOX.n), String(CLAEF_BOX.w), String(CLAEF_BOX.e), '1', tmp], { encoding: 'utf8', maxBuffer: 1 << 26, timeout: 5 * 60000 });
   if (r.stderr) log(r.stderr.trim());
   if (r.status !== 0) throw new Error((r.error && r.error.message || r.stderr || 'claef.py').trim().split('\n').pop());
   const { hdr, msgs } = readCTWN(tmp);
@@ -199,14 +199,22 @@ async function aladin() {
 const ALADIN_META = { id: 'dir_aladin', name: 'ALADIN-HR', res: '2 km · DHMZ', color: '#ff1744', note: 'DHMZ ALADIN-HR20 – 2 km, optimiziran za vjetar, cijeli Jadran, 72 h, svaki sat' };
 // server unreachable or stuck: the last forecast of that model from the published package stays in until it runs out
 // (ALADIN-HR and C-LAEF, the two models of the Adriatic, must always be there; the app shows which run it is)
+// 1) from the published app, 2) if it is not there either: from the applications published in the last 24 hours (GitHub keeps them a day)
 async function previous(id, name, meta) {
-  const buf = await get(`https://clockwork-75.github.io/Clock-the-wind/data/models/${id}.ctw?t=` + Date.now());
-  if (!buf) throw new Error(`${name}: nema ni prethodnog`);
-  const b = buf[0] === 0x1f && buf[1] === 0x8b ? gunzipSync(buf) : buf;
-  const prev = importPackage(toAB(b)).fields[id];
-  if (!prev || (prev.validUntil || prev.times[prev.times.length - 1]) < Date.now()) throw new Error(`${name}: prethodni je istekao`);
-  log(`${name}: zadržan prethodni run ${new Date(prev.run.runInit).toISOString().slice(0, 13)}z`);
-  prev.meta = meta; return prev;
+  const live = async () => await get(`https://clockwork-75.github.io/Clock-the-wind/data/models/${id}.ctw?t=` + Date.now());
+  const sh = c => spawnSync('bash', ['-c', 'set -o pipefail; ' + c], { encoding: 'utf8', maxBuffer: 1 << 24, timeout: 4 * 60000 }), repo = process.env.GITHUB_REPOSITORY, old = n => async () => {
+    if (!repo || !process.env.GH_TOKEN) return null;
+    const l = sh(`gh api 'repos/${repo}/actions/artifacts?name=github-pages&per_page=12' --jq '.artifacts[]|select(.expired|not)|.id'`), aid = (l.stdout || '').trim().split('\n')[n]; if (!aid) return null;
+    const f = `/tmp/prev-${id}.ctw`, r = sh(`rm -f ${f} /tmp/prev.zip; gh api repos/${repo}/actions/artifacts/${aid}/zip > /tmp/prev.zip && unzip -p /tmp/prev.zip artifact.tar | tar -xO --wildcards '*data/models/${id}.ctw' > ${f}`);
+    if (l.status !== 0 || r.status !== 0) log(`${name}: objava ${n + 1} unatrag bez njega`, (l.stderr || r.stderr || '').trim().slice(-160)); return r.status === 0 ? readFileSync(f) : null;
+  };
+  for (const from of [live, ...[0, 1, 2, 3, 4, 5].map(old)]) {
+    let prev = null; try { const buf = await from(); if (!buf || !buf.length) continue; prev = importPackage(toAB(buf[0] === 0x1f && buf[1] === 0x8b ? gunzipSync(buf) : buf)).fields[id]; } catch (e) { log(`${name}: ${e.message}`); }
+    if (!prev || (prev.validUntil || prev.times[prev.times.length - 1]) < Date.now()) continue;
+    log(`${name}: zadržan prethodni run ${new Date(prev.run.runInit).toISOString().slice(0, 13)}z`);
+    prev.meta = meta; return prev;
+  }
+  throw new Error(`${name}: nema ni prethodnog`);
 }
 
 // ---------------- build ----------------

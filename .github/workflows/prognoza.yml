@@ -10,6 +10,7 @@ on:
 permissions:
   contents: write   # the forecast archive (release arhiva-prognoza)
   pages: write
+  actions: read     # the last good C-LAEF / ALADIN-HR from the applications published in the last 24 hours
   id-token: write
 concurrency:
   group: pages
@@ -30,6 +31,7 @@ jobs:
         run: node tools/cloud/build_package.mjs data/latest.ctw
         env:
           OPEN_METEO_KEY: ${{ secrets.OPEN_METEO_KEY }}
+          GH_TOKEN: ${{ github.token }}
           ALADIN_USER: ${{ secrets.ALADIN_USER }}
           ALADIN_PASS: ${{ secrets.ALADIN_PASS }}
         continue-on-error: true

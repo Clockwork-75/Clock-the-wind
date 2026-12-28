@@ -5,7 +5,7 @@ The API allows 10 million data points per request: one request per parameter (u,
 STRIDE 1 = the full 1 km grid (7.4.2); 2 = every 2nd point (~2 km, 7.4–7.4.1).
 Usage: claef.py S N W E STRIDE OUT
 """
-import sys, json, struct, time, urllib.request, urllib.error, urllib.parse, concurrent.futures as cf, datetime as dt
+import os, sys, json, struct, time, urllib.request, urllib.error, urllib.parse, concurrent.futures as cf, datetime as dt
 import numpy as np
 import netCDF4
 
@@ -26,7 +26,7 @@ def log(*a): print(time.strftime('%H:%M:%S'), 'C-LAEF', *a, file=sys.stderr, flu
 
 # GeoSphere's server sometimes takes a request and never answers, while the same request a moment later is ready in ~10 s (28 Dec:
 # one parameter took 14 minutes, the package went out without C-LAEF). So: no long waits, many tries, the three parameters at once.
-END = time.time() + 9 * 60
+END = time.time() + float(os.environ.get('CLAEF_S', 200))   # there is a reserve (build_package.mjs, previous), and the other models are waiting
 
 
 def fetch(param):

@@ -6,11 +6,12 @@ on:
     paths: ['tools/diag/ziva75x.cjs']
 permissions:
   contents: read
+  actions: read
 jobs:
   ziva:
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
-      - run: npm i --no-save playwright@1.56.0 2>&1 | tail -2; npx playwright install --with-deps chromium webkit 2>&1 | tail -3; ls ~/.cache/ms-playwright
-      - run: bash tools/rsh/assemble.sh; node tools/diag/ziva75x.cjs
+      - run: CTW_ONLY=C-LAEF node tools/cloud/build_package.mjs /tmp/x.ctw 2>&1 | tail -30; cat /tmp/x.json; ls -la /tmp/*.ctw
+        env: { GH_TOKEN: '${{ github.token }}' }

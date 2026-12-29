@@ -38,16 +38,13 @@ jobs:
       - name: Reljef u nekoliko paketa (umjesto 145 zahtjeva po uređaju)
         continue-on-error: true
         run: python3 tools/pack_relief.py
-      # Clock the RSH (/rsh/): the same app for the Sydney Hobart race, filled from the root files; its forecast comes from
-      # the branch rsh-data (own job, RSH prognoza) – here only a copy as a reserve
-      - name: Clock the RSH
-        continue-on-error: true
-        run: |
-          bash tools/rsh/assemble.sh
-          timeout 60 git fetch -q --depth 1 origin rsh-data && git archive FETCH_HEAD models latest.json | tar x -C rsh/data || echo "bez paketa RSH"
+      # Clock the RSH (Sydney Hobart 2026) is over and no longer published: its code and data stay in the repository only.
+      # To bring it back: this step → tools/rsh/assemble.sh + tools/pack_shell.cjs rsh, and enable the RSH workflows again
+      - name: Bez aplikacije Sydney Hobart
+        run: rm -rf rsh
       - name: Aplikacija u jednoj datoteci (umjesto 40 zahtjeva po uređaju)
         continue-on-error: true
-        run: node tools/pack_shell.cjs . && node tools/pack_shell.cjs rsh
+        run: node tools/pack_shell.cjs .
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
